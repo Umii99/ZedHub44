@@ -1,1 +1,1022 @@
+-- ZedHub x Violence District (Complete Single-File Port + Purple Dahlia ESP, Delta/Mobile Safe)
+-- Theme: Purple Dahlia Glassmorphism + Animated Rainbow Border + Floating 'Z' Minimize
 
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+local Lighting = game:GetService("Lighting")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Workspace = game:GetService("Workspace")
+local CoreGui = game:GetService("CoreGui")
+local Stats = game:GetService("Stats")
+
+local LocalPlayer = Players.LocalPlayer
+local Camera = Workspace.CurrentCamera
+
+getgenv().ZedHub = getgenv().ZedHub or {}
+local ZH = getgenv().ZedHub
+ZH.Connections = ZH.Connections or {}
+ZH.API = ZH.API or {}
+
+local function trackConn(key, conn)
+	if ZH.Connections[key] then
+		pcall(function() ZH.Connections[key]:Disconnect() end)
+	end
+	ZH.Connections[key] = conn
+	return conn
+end
+
+-- =========================================================
+-- 1. STATE & DEFAULT-OFF RESET LIST
+-- =========================================================
+ZH.Flags = ZH.Flags or {
+	-- Dashboard / HUD
+	ShowPingFPS = false,
+	ShowHookCounter = false,
+
+	-- Visual / ESP
+	ESP_Players = false,
+	ESP_Objects = false,
+	DahliaGlow = false,
+	RadarEnabled = false,
+	Fullbright = false,
+	NoFog = false,
+	WeatherPreset = "Default",
+	AntiBlind = false,
+
+	-- Combat / Aim
+	SilentAim_Twist = false,
+	SilentAim_Flashlight = false,
+	SilentAim_Veil = false,
+	AimLock = false,
+	AimLockKey = Enum.KeyCode.B,
+	AutoParry = false,
+	AutoSkillcheck = "Off", -- Off | Normal | Perfect | Instant
+	HitboxExpand = false,
+	HitboxSize = 8,
+
+	-- Survivor
+	AntiFail = true,
+	AutoVault = false,
+	AutoPallet = false,
+	FakeParry = false,
+	FakeGen = false,
+	FakeGenKey = Enum.KeyCode.V,
+	GenBypass = false,
+	CureFlaskLaser = false,
+	Perk_Flowstate = false,
+	Perk_QuickRecovery = false,
+	Perk_PerfectLanding = false,
+	Perk_AdrenalineRush = false,
+
+	-- Killer
+	AutoHook = false,
+	AutoKickGen = false,
+	AutoDropPallets = false,
+	KystKiller = false,
+
+	-- Player & Avatar
+	Moonwalk = false,
+	TargetLock = false,
+	SpoofStats = false,
+	HideName = false,
+	KorlessMorph = false,
+	EmoteActive = false,
+}
+
+ZH.VD_DefaultOffFlags = {
+	"ShowPingFPS", "ShowHookCounter", "ESP_Players", "ESP_Objects", "DahliaGlow",
+	"RadarEnabled", "Fullbright", "NoFog", "AntiBlind", "SilentAim_Twist",
+	"SilentAim_Flashlight", "SilentAim_Veil", "AimLock", "AutoParry", "HitboxExpand",
+	"AutoVault", "AutoPallet", "FakeParry", "FakeGen", "GenBypass", "CureFlaskLaser",
+	"Perk_Flowstate", "Perk_QuickRecovery", "Perk_PerfectLanding", "Perk_AdrenalineRush",
+	"AutoHook", "AutoKickGen", "AutoDropPallets", "KystKiller", "Moonwalk",
+	"TargetLock", "SpoofStats", "HideName", "KorlessMorph", "EmoteActive",
+}
+
+local LightingBackup = {
+	Brightness = Lighting.Brightness,
+	GlobalShadows = Lighting.GlobalShadows,
+	FogEnd = Lighting.FogEnd,
+	ClockTime = Lighting.ClockTime,
+	Ambient = Lighting.Ambient,
+}
+
+local DahliaPalette = {
+	PlayerFill = Color3.fromRGB(196, 92, 255),
+	PlayerOutline = Color3.fromRGB(244, 214, 255),
+	KillerFill = Color3.fromRGB(255, 68, 178),
+	KillerOutline = Color3.fromRGB(255, 215, 245),
+	Objective = Color3.fromRGB(172, 128, 255),
+	Hazard = Color3.fromRGB(128, 42, 176),
+	TextTop = Color3.fromRGB(252, 232, 255),
+}
+
+-- =========================================================
+-- 2. REMOTE & WORLD HELPERS
+-- =========================================================
+local RemoteCache = {}
+local function findRemote(keyword)
+	local cached = RemoteCache[keyword]
+	if cached and cached.Parent then
+		return cached
+	end
+	local lower = keyword:lower()
+	for _, container in ipairs({ ReplicatedStorage, Workspace }) do
+		for _, obj in ipairs(container:GetDescendants()) do
+			if (obj:IsA("RemoteEvent") or obj:IsA("RemoteFunction")) and obj.Name:lower():find(lower, 1, true) then
+				RemoteCache[keyword] = obj
+				return obj
+			end
+		end
+	end
+	return nil
+end
+
+local function fireRem(keyword, ...)
+	local rem = findRemote(keyword)
+	if rem and rem:IsA("RemoteEvent") then
+		pcall(function() rem:FireServer(...) end)
+		return true
+	end
+	return false
+end
+
+local function getCharacter(plr)
+	plr = plr or LocalPlayer
+	return plr.Character
+end
+
+local function getRoot(plr)
+	local c = getCharacter(plr)
+	return c and c:FindFirstChild("HumanoidRootPart")
+end
+
+local function getNearestTarget(maxDist)
+	maxDist = maxDist or 120
+	local myRoot = getRoot(LocalPlayer)
+	if not myRoot then return nil end
+
+	local best, bestDist = nil, maxDist
+	for _, plr in ipairs(Players:GetPlayers()) do
+		if plr ~= LocalPlayer then
+			local root = getRoot(plr)
+			local hum = plr.Character and plr.Character:FindFirstChildOfClass("Humanoid")
+			if root and hum and hum.Health > 0 then
+				local d = (root.Position - myRoot.Position).Magnitude
+				if d < bestDist then
+					bestDist = d
+					best = root
+				end
+			end
+		end
+	end
+	return best
+end
+
+-- =========================================================
+-- 3. SINGLE __NAMECALL HOOK (ANTI-FAIL + SILENT AIM + BLIND)
+-- =========================================================
+local function installSingleHook()
+	if ZH._hookInstalled or not hookmetamethod then return end
+	ZH._hookInstalled = true
+
+	local oldNamecall
+	oldNamecall = hookmetamethod(game, "__namecall", function(self, ...)
+		local method = getnamecallmethod()
+		local flags = ZH.Flags
+
+		if method == "FireServer" or method == "InvokeServer" then
+			local name = tostring(self)
+			local lower = name:lower()
+
+			if flags.AntiFail and (
+				lower:find("falldamage") or lower:find("deactivatefromclient") or lower:find("powerdonedeactivating")
+			) then
+				return nil
+			end
+
+			if flags.AntiBlind and (lower:find("blind") or lower:find("flash")) then
+				return nil
+			end
+
+			local aimActive =
+				(flags.SilentAim_Twist and lower:find("twist"))
+				or (flags.SilentAim_Flashlight and lower:find("flashlight"))
+				or (flags.SilentAim_Veil and (lower:find("veil") or lower:find("spear")))
+
+			if aimActive then
+				local target = getNearestTarget(180)
+				if target then
+					local args = { ... }
+					for i = 1, #args do
+						if typeof(args[i]) == "Vector3" then
+							args[i] = target.Position
+							return oldNamecall(self, table.unpack(args))
+						elseif typeof(args[i]) == "CFrame" then
+							args[i] = CFrame.lookAt(args[i].Position, target.Position)
+							return oldNamecall(self, table.unpack(args))
+						end
+					end
+				end
+			end
+		end
+
+		return oldNamecall(self, ...)
+	end)
+end
+pcall(installSingleHook)
+
+-- =========================================================
+-- 4. PURPLE DAHLIA ESP, WEATHER, RADAR & HUD OVERLAYS
+-- =========================================================
+local oldEsp = CoreGui:FindFirstChild("ZedHub_VD_ESP")
+if oldEsp then oldEsp:Destroy() end
+
+local ESPFolder = Instance.new("Folder")
+ESPFolder.Name = "ZedHub_VD_ESP"
+ESPFolder.Parent = CoreGui
+
+local ActiveHighlights = {}
+
+local function clearESP()
+	table.clear(ActiveHighlights)
+	for _, v in ipairs(ESPFolder:GetChildren()) do
+		v:Destroy()
+	end
+end
+
+local function styleDahliaLabel(bb, titleText, subText, outlineColor)
+	local frame = Instance.new("Frame")
+	frame.Size = UDim2.fromScale(1, 1)
+	frame.BackgroundColor3 = Color3.fromRGB(26, 10, 44)
+	frame.BackgroundTransparency = 0.35
+	frame.Parent = bb
+	Instance.new("UICorner", frame).CornerRadius = UDim.new(0, 6)
+
+	local stroke = Instance.new("UIStroke", frame)
+	stroke.Thickness = 1.2
+	stroke.Color = outlineColor or DahliaPalette.PlayerOutline
+
+	local grad = Instance.new("UIGradient", frame)
+	grad.Rotation = 90
+	grad.Color = ColorSequence.new({
+		ColorSequenceKeypoint.new(0, Color3.fromRGB(92, 28, 148)),
+		ColorSequenceKeypoint.new(1, Color3.fromRGB(32, 12, 54)),
+	})
+
+	local lbl = Instance.new("TextLabel")
+	lbl.Size = UDim2.fromScale(1, 1)
+	lbl.BackgroundTransparency = 1
+	lbl.TextWrapped = true
+	lbl.Font = Enum.Font.GothamBold
+	lbl.TextSize = 10
+	lbl.TextColor3 = DahliaPalette.TextTop
+	lbl.TextStrokeTransparency = 0.35
+	lbl.Text = subText and (titleText .. "\n" .. subText) or titleText
+	lbl.Parent = frame
+end
+
+local function refreshESP()
+	clearESP()
+	local flags = ZH.Flags
+	local myRoot = getRoot(LocalPlayer)
+
+	if flags.ESP_Players then
+		for _, plr in ipairs(Players:GetPlayers()) do
+			if plr ~= LocalPlayer and plr.Character then
+				local root = plr.Character:FindFirstChild("HumanoidRootPart")
+				if root then
+					local isKiller = tostring(plr.Team):lower():find("killer") ~= nil
+					local hl = Instance.new("Highlight")
+					hl.Adornee = plr.Character
+					hl.FillColor = isKiller and DahliaPalette.KillerFill or DahliaPalette.PlayerFill
+					hl.OutlineColor = isKiller and DahliaPalette.KillerOutline or DahliaPalette.PlayerOutline
+					hl.FillTransparency = 0.5
+					hl.OutlineTransparency = 0.1
+					hl.Parent = ESPFolder
+					table.insert(ActiveHighlights, hl)
+
+					local bb = Instance.new("BillboardGui")
+					bb.Size = UDim2.fromOffset(116, 32)
+					bb.StudsOffset = Vector3.new(0, 3.4, 0)
+					bb.AlwaysOnTop = true
+					bb.Adornee = root
+					bb.Parent = ESPFolder
+
+					local dist = myRoot and math.floor((root.Position - myRoot.Position).Magnitude) or 0
+					styleDahliaLabel(
+						bb,
+						plr.Name,
+						(isKiller and "KILLER • " or "SURV • ") .. dist .. "m",
+						isKiller and DahliaPalette.KillerOutline or DahliaPalette.PlayerOutline
+					)
+				end
+			end
+		end
+	end
+
+	if flags.ESP_Objects then
+		for _, obj in ipairs(Workspace:GetDescendants()) do
+			if obj:IsA("BasePart") then
+				local dist = myRoot and (obj.Position - myRoot.Position).Magnitude or 0
+				if dist <= 260 then
+					local n = obj.Name:lower()
+					local isHook = n:find("hook")
+					local isObj = n:find("generator") or n:find("pallet") or n:find("exit")
+					if isHook or isObj then
+						local box = Instance.new("BoxHandleAdornment")
+						box.Adornee = obj
+						box.Size = obj.Size + Vector3.new(0.25, 0.25, 0.25)
+						box.Color3 = isHook and DahliaPalette.Hazard or DahliaPalette.Objective
+						box.Transparency = 0.62
+						box.AlwaysOnTop = true
+						box.ZIndex = 2
+						box.Parent = ESPFolder
+					end
+				end
+			end
+		end
+	end
+end
+
+local function applyLightingState()
+	local f = ZH.Flags
+	Lighting.Brightness = f.Fullbright and 2.5 or LightingBackup.Brightness
+	Lighting.GlobalShadows = f.Fullbright and false or LightingBackup.GlobalShadows
+	Lighting.FogEnd = f.NoFog and 1e6 or LightingBackup.FogEnd
+
+	if f.WeatherPreset == "Purple Dahlia Night" then
+		Lighting.ClockTime = 0
+		Lighting.Ambient = Color3.fromRGB(125, 65, 185)
+	elseif f.WeatherPreset == "Crimson Dusk" then
+		Lighting.ClockTime = 18.2
+		Lighting.Ambient = Color3.fromRGB(170, 55, 95)
+	else
+		Lighting.ClockTime = LightingBackup.ClockTime
+		Lighting.Ambient = LightingBackup.Ambient
+	end
+end
+
+local oldHud = CoreGui:FindFirstChild("ZedHub_VD_HUD")
+if oldHud then oldHud:Destroy() end
+
+local HudGui = Instance.new("ScreenGui")
+HudGui.Name = "ZedHub_VD_HUD"
+HudGui.ResetOnSpawn = false
+HudGui.Parent = CoreGui
+
+local StatsLabel = Instance.new("TextLabel")
+StatsLabel.Size = UDim2.fromOffset(220, 28)
+StatsLabel.Position = UDim2.new(0.5, -110, 0, 8)
+StatsLabel.BackgroundColor3 = Color3.fromRGB(28, 12, 46)
+StatsLabel.BackgroundTransparency = 0.25
+StatsLabel.TextColor3 = Color3.fromRGB(245, 225, 255)
+StatsLabel.Font = Enum.Font.GothamBold
+StatsLabel.TextSize = 12
+StatsLabel.Visible = false
+StatsLabel.Parent = HudGui
+Instance.new("UICorner", StatsLabel).CornerRadius = UDim.new(0, 8)
+
+local ScanLabel = Instance.new("TextLabel")
+ScanLabel.Size = UDim2.fromOffset(220, 24)
+ScanLabel.Position = UDim2.new(0.5, -110, 0, 70)
+ScanLabel.BackgroundColor3 = Color3.fromRGB(44, 18, 72)
+ScanLabel.BackgroundTransparency = 0.25
+ScanLabel.TextColor3 = Color3.fromRGB(238, 206, 255)
+ScanLabel.Font = Enum.Font.GothamSemibold
+ScanLabel.TextSize = 11
+ScanLabel.Visible = false
+ScanLabel.Parent = HudGui
+Instance.new("UICorner", ScanLabel).CornerRadius = UDim.new(0, 8)
+
+local HookLabel = Instance.new("TextLabel")
+HookLabel.Size = UDim2.fromOffset(180, 26)
+HookLabel.Position = UDim2.new(0.5, -90, 0, 40)
+HookLabel.BackgroundColor3 = Color3.fromRGB(58, 16, 48)
+HookLabel.BackgroundTransparency = 0.25
+HookLabel.TextColor3 = Color3.fromRGB(255, 180, 225)
+HookLabel.Font = Enum.Font.GothamBold
+HookLabel.TextSize = 12
+HookLabel.Visible = false
+HookLabel.Parent = HudGui
+Instance.new("UICorner", HookLabel).CornerRadius = UDim.new(0, 8)
+
+local RadarFrame = Instance.new("Frame")
+RadarFrame.Size = UDim2.fromOffset(118, 118)
+RadarFrame.Position = UDim2.new(1, -132, 0, 14)
+RadarFrame.BackgroundColor3 = Color3.fromRGB(22, 10, 36)
+RadarFrame.BackgroundTransparency = 0.25
+RadarFrame.Visible = false
+RadarFrame.Parent = HudGui
+Instance.new("UICorner", RadarFrame).CornerRadius = UDim.new(1, 0)
+local rStroke = Instance.new("UIStroke", RadarFrame)
+rStroke.Color = Color3.fromRGB(190, 95, 255)
+rStroke.Thickness = 2
+
+local RadarDots = {}
+local function updateRadar()
+	RadarFrame.Visible = ZH.Flags.RadarEnabled
+	if not ZH.Flags.RadarEnabled then return end
+	local myRoot = getRoot(LocalPlayer)
+	if not myRoot then return end
+
+	for _, dot in pairs(RadarDots) do dot.Visible = false end
+	for i, plr in ipairs(Players:GetPlayers()) do
+		if plr ~= LocalPlayer then
+			local root = getRoot(plr)
+			if root then
+				local dot = RadarDots[i]
+				if not dot then
+					dot = Instance.new("Frame")
+					dot.Size = UDim2.fromOffset(6, 6)
+					dot.AnchorPoint = Vector2.new(0.5, 0.5)
+					dot.BackgroundColor3 = Color3.fromRGB(255, 95, 185)
+					dot.Parent = RadarFrame
+					Instance.new("UICorner", dot).CornerRadius = UDim.new(1, 0)
+					RadarDots[i] = dot
+				end
+				local rel = (root.Position - myRoot.Position) / 140
+				local x = math.clamp(rel.X, -0.44, 0.44)
+				local z = math.clamp(rel.Z, -0.44, 0.44)
+				dot.Position = UDim2.fromScale(0.5 + x, 0.5 + z)
+				dot.Visible = true
+			end
+		end
+	end
+end
+
+-- =========================================================
+-- 5. SURVIVOR, KILLER, AVATAR & UTILITY LOGIC
+-- =========================================================
+local SavedAvatar = {}
+local HookCount = 0
+
+local function copyAvatar()
+	local char = getCharacter()
+	if not char then return end
+	table.clear(SavedAvatar)
+	for _, v in ipairs(char:GetChildren()) do
+		if v:IsA("Accessory") or v:IsA("Shirt") or v:IsA("Pants") then
+			table.insert(SavedAvatar, v:Clone())
+		end
+	end
+	local head = char:FindFirstChild("Head")
+	if head and not head:FindFirstChild("FakeCopiedHead") then
+		local marker = Instance.new("BoolValue")
+		marker.Name = "FakeCopiedHead"
+		marker.Parent = head
+	end
+	local target = getNearestTarget(300)
+	if target and target.Parent then
+		for _, v in ipairs(target.Parent:GetChildren()) do
+			if v:IsA("Accessory") or v:IsA("Shirt") or v:IsA("Pants") then
+				local ok, clone = pcall(function() return v:Clone() end)
+				if ok and clone then clone.Parent = char end
+			end
+		end
+	end
+end
+
+local function restoreAvatar()
+	local char = getCharacter()
+	if not char then return end
+	for _, v in ipairs(char:GetChildren()) do
+		if v:IsA("Accessory") or v:IsA("Shirt") or v:IsA("Pants") then
+			v:Destroy()
+		end
+	end
+	for _, v in ipairs(SavedAvatar) do
+		local clone = v:Clone()
+		clone.Parent = char
+	end
+	local head = char:FindFirstChild("Head")
+	if head and head:FindFirstChild("FakeCopiedHead") then
+		head.FakeCopiedHead:Destroy()
+	end
+end
+
+local function applyHitboxExpand()
+	local f = ZH.Flags
+	for _, plr in ipairs(Players:GetPlayers()) do
+		if plr ~= LocalPlayer and plr.Character then
+			local root = plr.Character:FindFirstChild("HumanoidRootPart")
+			if root then
+				if f.HitboxExpand then
+					root.Size = Vector3.new(f.HitboxSize, f.HitboxSize, f.HitboxSize)
+					root.Transparency = 0.75
+					root.CanCollide = false
+				else
+					root.Size = Vector3.new(2, 2, 1)
+					root.Transparency = 1
+				end
+			end
+		end
+	end
+end
+
+local function applyKorlessMorph(active)
+	local char = getCharacter()
+	local head = char and char:FindFirstChild("Head")
+	if not head then return end
+	head.Transparency = active and 1 or 0
+	for _, d in ipairs(head:GetDescendants()) do
+		if d:IsA("Decal") then
+			d.Transparency = active and 1 or 0
+		end
+	end
+end
+
+local function flingNearest()
+	local root = getRoot(LocalPlayer)
+	local target = getNearestTarget(60)
+	if not root or not target then return end
+	local orig = root.CFrame
+	local bv = Instance.new("BodyAngularVelocity")
+	bv.AngularVelocity = Vector3.new(0, 9999, 0)
+	bv.MaxTorque = Vector3.new(1e7, 1e7, 1e7)
+	bv.Parent = root
+	root.CFrame = target.CFrame
+	task.wait(0.25)
+	bv:Destroy()
+	root.CFrame = orig
+end
+
+local function scanAndTeleportSafe()
+	local root = getRoot(LocalPlayer)
+	if not root then return end
+	local genCount, palletCount = 0, 0
+	for _, obj in ipairs(Workspace:GetDescendants()) do
+		local n = obj.Name:lower()
+		if n:find("generator") then genCount += 1 end
+		if n:find("pallet") then palletCount += 1 end
+		if (n:find("exit") or n:find("gate") or n:find("safe")) and obj:IsA("BasePart") then
+			root.CFrame = obj.CFrame + Vector3.new(0, 4, 0)
+		end
+	end
+	ScanLabel.Visible = true
+	ScanLabel.Text = string.format("Scan: %d Gen | %d Pallet", genCount, palletCount)
+	task.delay(4, function()
+		if ScanLabel and ScanLabel.Parent then ScanLabel.Visible = false end
+	end)
+end
+
+-- =========================================================
+-- 6. RUNTIME LOOPS (LIGHTWEIGHT FOR DELTA MOBILE)
+-- =========================================================
+local lastEspTick, lastHudTick, lastActionTick = 0, 0, 0
+
+trackConn("RenderStep", RunService.RenderStepped:Connect(function(dt)
+	Camera = Workspace.CurrentCamera or Camera
+	local f = ZH.Flags
+	local char = getCharacter()
+	local root = getRoot(LocalPlayer)
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+
+	if f.DahliaGlow and #ActiveHighlights > 0 then
+		local pulse = (math.sin(os.clock() * 4.5) + 1) * 0.5
+		local outTrans = 0.05 + (pulse * 0.55)
+		local fillTrans = 0.42 + (pulse * 0.25)
+		for _, hl in ipairs(ActiveHighlights) do
+			if hl and hl.Parent then
+				hl.OutlineTransparency = outTrans
+				hl.FillTransparency = fillTrans
+			end
+		end
+	end
+
+	if (f.AimLock or f.TargetLock) and root and Camera then
+		local target = getNearestTarget(160)
+		if target then
+			Camera.CFrame = CFrame.lookAt(Camera.CFrame.Position, target.Position)
+		end
+	end
+
+	if f.Moonwalk and hum and root and hum.MoveDirection.Magnitude > 0.05 then
+		root.CFrame = CFrame.lookAt(root.Position, root.Position - hum.MoveDirection)
+	end
+
+	if hum then
+		local baseSpeed = 16
+		if f.Perk_Flowstate then baseSpeed += 3 end
+		if f.Perk_AdrenalineRush then baseSpeed += 4 end
+		if f.Perk_PerfectLanding and hum.FloorMaterial == Enum.Material.Air then baseSpeed += 2 end
+		hum.WalkSpeed = baseSpeed
+	end
+
+	if char then
+		local head = char:FindFirstChild("Head")
+		if head then
+			local tag = head:FindFirstChildOfClass("BillboardGui")
+			if tag then tag.Enabled = not f.HideName end
+		end
+	end
+
+	if f.SpoofStats then
+		local ls = LocalPlayer:FindFirstChild("leaderstats")
+		if ls then
+			for _, stat in ipairs(ls:GetChildren()) do
+				if stat:IsA("IntValue") or stat:IsA("NumberValue") then
+					stat.Value = math.max(stat.Value, 9999)
+				end
+			end
+		end
+	end
+
+	local now = os.clock()
+	if now - lastHudTick >= 0.25 then
+		lastHudTick = now
+		StatsLabel.Visible = f.ShowPingFPS
+		if f.ShowPingFPS then
+			local fps = math.floor(1 / math.max(dt, 1 / 240))
+			local ping = 0
+			pcall(function() ping = math.floor(Stats.Network.ServerStatsItem["Data Ping"]:GetValue()) end)
+			StatsLabel.Text = string.format("FPS: %d  |  Ping: %d ms", fps, ping)
+		end
+
+		HookLabel.Visible = f.ShowHookCounter
+		if f.ShowHookCounter then
+			HookLabel.Text = string.format("Hooks Tracked: %d", HookCount)
+		end
+
+		updateRadar()
+	end
+
+	if now - lastEspTick >= 1.5 then
+		lastEspTick = now
+		if f.ESP_Players or f.ESP_Objects then refreshESP() else clearESP() end
+		applyHitboxExpand()
+	end
+
+	if now - lastActionTick >= 0.4 then
+		lastActionTick = now
+		if f.AutoVault then fireRem("Vault") end
+		if f.AutoPallet then fireRem("Pallet") end
+		if f.AutoParry or f.FakeParry then fireRem("Parry") end
+		if f.FakeGen then fireRem("FakeGen", true) end
+		if f.GenBypass then fireRem("Repair") end
+		if f.CureFlaskLaser then fireRem("Flask") end
+		if f.EmoteActive then fireRem("Emote") end
+		if f.AutoSkillcheck ~= "Off" then
+			fireRem("SkillCheck", f.AutoSkillcheck)
+		end
+		if f.AutoHook then
+			if fireRem("Hook") then HookCount += 1 end
+		end
+		if f.AutoKickGen then fireRem("Kick") end
+		if f.AutoDropPallets or f.KystKiller then
+			fireRem("DropPallet")
+			fireRem("Slash")
+		end
+	end
+end))
+
+-- =========================================================
+-- 7. PURPLE DAHLIA GLASS UI + FLOATING 'Z' MINIMIZE
+-- =========================================================
+local function getGuiParent()
+	local ok, res = pcall(function() return gethui and gethui() or CoreGui end)
+	return (ok and res) or LocalPlayer:WaitForChild("PlayerGui")
+end
+
+local guiParent = getGuiParent()
+local oldGui = guiParent:FindFirstChild("ZedHub_VD_UI")
+if oldGui then oldGui:Destroy() end
+
+local ScreenGui = Instance.new("ScreenGui")
+ScreenGui.Name = "ZedHub_VD_UI"
+ScreenGui.ResetOnSpawn = false
+ScreenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+ScreenGui.Parent = guiParent
+
+local MiniBtn = Instance.new("TextButton")
+MiniBtn.Size = UDim2.fromOffset(48, 48)
+MiniBtn.Position = UDim2.new(0, 14, 0.5, -24)
+MiniBtn.BackgroundColor3 = Color3.fromRGB(40, 16, 66)
+MiniBtn.BackgroundTransparency = 0.12
+MiniBtn.TextColor3 = Color3.fromRGB(248, 232, 255)
+MiniBtn.Text = "Z"
+MiniBtn.Font = Enum.Font.GothamBlack
+MiniBtn.TextSize = 20
+MiniBtn.Parent = ScreenGui
+Instance.new("UICorner", MiniBtn).CornerRadius = UDim.new(1, 0)
+local miniStroke = Instance.new("UIStroke", MiniBtn)
+miniStroke.Thickness = 2
+
+local Main = Instance.new("Frame")
+Main.Size = UDim2.fromOffset(560, 360)
+Main.Position = UDim2.new(0.5, -280, 0.5, -180)
+Main.BackgroundColor3 = Color3.fromRGB(22, 10, 36)
+Main.BackgroundTransparency = 0.18
+Main.BorderSizePixel = 0
+Main.Parent = ScreenGui
+Instance.new("UICorner", Main).CornerRadius = UDim.new(0, 14)
+local mainStroke = Instance.new("UIStroke", Main)
+mainStroke.Thickness = 2
+
+local rainbowRunning = true
+task.spawn(function()
+	local h = 0
+	while rainbowRunning and ScreenGui.Parent do
+		h = (h + 0.006) % 1
+		local c = Color3.fromHSV(h, 0.78, 1)
+		mainStroke.Color = c
+		miniStroke.Color = c
+		task.wait(0.05)
+	end
+end)
+
+local Header = Instance.new("Frame")
+Header.Size = UDim2.new(1, 0, 0, 42)
+Header.BackgroundColor3 = Color3.fromRGB(54, 22, 88)
+Header.BackgroundTransparency = 0.25
+Header.Parent = Main
+Instance.new("UICorner", Header).CornerRadius = UDim.new(0, 14)
+
+local Title = Instance.new("TextLabel")
+Title.Size = UDim2.new(1, -24, 1, 0)
+Title.Position = UDim2.fromOffset(14, 0)
+Title.BackgroundTransparency = 1
+Title.TextXAlignment = Enum.TextXAlignment.Left
+Title.TextColor3 = Color3.fromRGB(246, 232, 255)
+Title.Font = Enum.Font.GothamBold
+Title.TextSize = 13
+Title.Text = "ZEDHUB  •  Violence District Full (Purple Dahlia)"
+Title.Parent = Header
+
+local function makeDraggable(frame, handle)
+	local dragging, dragInput, dragStart, startPos
+	handle.InputBegan:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+			dragging = true
+			dragStart = input.Position
+			startPos = frame.Position
+			input.Changed:Connect(function()
+				if input.UserInputState == Enum.UserInputState.End then dragging = false end
+			end)
+		end
+	end)
+	handle.InputChanged:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
+			dragInput = input
+		end
+	end)
+	trackConn("Drag_" .. frame.Name, UserInputService.InputChanged:Connect(function(input)
+		if dragging and input == dragInput then
+			local delta = input.Position - dragStart
+			frame.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y)
+		end
+	end))
+end
+
+makeDraggable(Main, Header)
+makeDraggable(MiniBtn, MiniBtn)
+MiniBtn.MouseButton1Click:Connect(function() Main.Visible = not Main.Visible end)
+
+local Sidebar = Instance.new("ScrollingFrame")
+Sidebar.Size = UDim2.new(0, 138, 1, -50)
+Sidebar.Position = UDim2.fromOffset(8, 46)
+Sidebar.BackgroundTransparency = 1
+Sidebar.ScrollBarThickness = 3
+Sidebar.Parent = Main
+Instance.new("UIListLayout", Sidebar).Padding = UDim.new(0, 6)
+
+local Content = Instance.new("ScrollingFrame")
+Content.Size = UDim2.new(1, -160, 1, -50)
+Content.Position = UDim2.fromOffset(152, 46)
+Content.BackgroundTransparency = 1
+Content.ScrollBarThickness = 4
+Content.Parent = Main
+local ContentLayout = Instance.new("UIListLayout", Content)
+ContentLayout.Padding = UDim.new(0, 6)
+ContentLayout:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(function()
+	Content.CanvasSize = UDim2.fromOffset(0, ContentLayout.AbsoluteContentSize.Y + 16)
+end)
+
+local Pages, Refreshers = {}, {}
+local function refreshAllUI()
+	for _, fn in ipairs(Refreshers) do pcall(fn) end
+end
+
+ZH.API.SetFlag = function(flag, value)
+	ZH.Flags[flag] = value
+	if flag == "ESP_Players" or flag == "ESP_Objects" then
+		refreshESP()
+	elseif flag == "RadarEnabled" then
+		updateRadar()
+	elseif flag == "Fullbright" or flag == "NoFog" or flag == "WeatherPreset" then
+		applyLightingState()
+	elseif flag == "HitboxExpand" or flag == "HitboxSize" then
+		applyHitboxExpand()
+	elseif flag == "KorlessMorph" then
+		applyKorlessMorph(value)
+	elseif flag == "FakeGen" then
+		fireRem("FakeGen", value)
+	end
+	refreshAllUI()
+end
+
+ZH.API.Unload = function()
+	rainbowRunning = false
+	for k, conn in pairs(ZH.Connections) do
+		pcall(function() conn:Disconnect() end)
+		ZH.Connections[k] = nil
+	end
+	clearESP()
+	applyKorlessMorph(false)
+	Lighting.Brightness = LightingBackup.Brightness
+	Lighting.GlobalShadows = LightingBackup.GlobalShadows
+	Lighting.FogEnd = LightingBackup.FogEnd
+	Lighting.ClockTime = LightingBackup.ClockTime
+	Lighting.Ambient = LightingBackup.Ambient
+	if ScreenGui and ScreenGui.Parent then ScreenGui:Destroy() end
+	if HudGui and HudGui.Parent then HudGui:Destroy() end
+end
+
+local function createPage(name)
+	local page = Instance.new("Frame")
+	page.Size = UDim2.new(1, 0, 0, 0)
+	page.AutomaticSize = Enum.AutomaticSize.Y
+	page.BackgroundTransparency = 1
+	page.Visible = false
+	page.Parent = Content
+	Instance.new("UIListLayout", page).Padding = UDim.new(0, 6)
+	Pages[name] = page
+
+	local btn = Instance.new("TextButton")
+	btn.Size = UDim2.new(1, -4, 0, 34)
+	btn.BackgroundColor3 = Color3.fromRGB(64, 28, 104)
+	btn.BackgroundTransparency = 0.3
+	btn.TextColor3 = Color3.fromRGB(242, 224, 255)
+	btn.Font = Enum.Font.GothamSemibold
+	btn.TextSize = 12
+	btn.Text = name
+	btn.Parent = Sidebar
+	Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 8)
+	btn.MouseButton1Click:Connect(function()
+		for k, p in pairs(Pages) do p.Visible = (k == name) end
+	end)
+	return page
+end
+
+local function addSection(page, text)
+	local lbl = Instance.new("TextLabel")
+	lbl.Size = UDim2.new(1, -6, 0, 22)
+	lbl.BackgroundTransparency = 1
+	lbl.TextXAlignment = Enum.TextXAlignment.Left
+	lbl.TextColor3 = Color3.fromRGB(218, 155, 255)
+	lbl.Font = Enum.Font.GothamBold
+	lbl.TextSize = 12
+	lbl.Text = "— " .. text
+	lbl.Parent = page
+end
+
+local function addToggle(page, label, flag, cb)
+	local btn = Instance.new("TextButton")
+	btn.Size = UDim2.new(1, -6, 0, 32)
+	btn.Font = Enum.Font.Gotham
+	btn.TextSize = 12
+	btn.TextColor3 = Color3.fromRGB(246, 236, 255)
+	btn.Parent = page
+	Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 8)
+
+	local function refresh()
+		local v = ZH.Flags[flag]
+		btn.Text = string.format("%s : %s", label, v and "ON" or "OFF")
+		btn.BackgroundColor3 = v and Color3.fromRGB(128, 48, 188) or Color3.fromRGB(43, 21, 70)
+	end
+	refresh()
+	table.insert(Refreshers, refresh)
+
+	btn.MouseButton1Click:Connect(function()
+		local nextVal = not ZH.Flags[flag]
+		ZH.API.SetFlag(flag, nextVal)
+		if cb then pcall(cb, nextVal) end
+	end)
+end
+
+local function addCycle(page, label, flag, opts, cb)
+	local btn = Instance.new("TextButton")
+	btn.Size = UDim2.new(1, -6, 0, 32)
+	btn.BackgroundColor3 = Color3.fromRGB(54, 25, 88)
+	btn.Font = Enum.Font.Gotham
+	btn.TextSize = 12
+	btn.TextColor3 = Color3.fromRGB(246, 236, 255)
+	btn.Parent = page
+	Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 8)
+
+	local function refresh()
+		btn.Text = string.format("%s : %s", label, tostring(ZH.Flags[flag]))
+	end
+	refresh()
+	table.insert(Refreshers, refresh)
+
+	btn.MouseButton1Click:Connect(function()
+		local idx = 1
+		for i, v in ipairs(opts) do
+			if v == ZH.Flags[flag] then idx = (i % #opts) + 1 break end
+		end
+		local nextVal = opts[idx]
+		ZH.API.SetFlag(flag, nextVal)
+		if cb then pcall(cb, nextVal) end
+	end)
+end
+
+local function addButton(page, label, cb)
+	local btn = Instance.new("TextButton")
+	btn.Size = UDim2.new(1, -6, 0, 32)
+	btn.BackgroundColor3 = Color3.fromRGB(96, 38, 146)
+	btn.Font = Enum.Font.GothamSemibold
+	btn.TextSize = 12
+	btn.TextColor3 = Color3.fromRGB(255, 245, 255)
+	btn.Text = label
+	btn.Parent = page
+	Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 8)
+	btn.MouseButton1Click:Connect(function() pcall(cb) end)
+end
+
+local pDash = createPage("Dashboard")
+local pVis = createPage("Visual")
+local pMain = createPage("Main")
+local pAim = createPage("Aim")
+local pMap = createPage("Mapping")
+local pPlayer = createPage("Player")
+Pages["Dashboard"].Visible = true
+
+addSection(pDash, "HUD & State")
+addToggle(pDash, "Show Ping & FPS", "ShowPingFPS")
+addToggle(pDash, "Show Hook Counter", "ShowHookCounter")
+addButton(pDash, "Reset Default-Off Flags", function()
+	for _, k in ipairs(ZH.VD_DefaultOffFlags) do ZH.Flags[k] = false end
+	applyLightingState()
+	refreshESP()
+	applyHitboxExpand()
+	applyKorlessMorph(false)
+	refreshAllUI()
+end)
+addButton(pDash, "Unload UI & Cleanup", ZH.API.Unload)
+
+addSection(pVis, "ESP (Purple Dahlia), Radar & Lighting")
+addToggle(pVis, "ESP Players", "ESP_Players", refreshESP)
+addToggle(pVis, "ESP Objects", "ESP_Objects", refreshESP)
+addToggle(pVis, "Dahlia Glow (Pulse)", "DahliaGlow")
+addToggle(pVis, "Radar GUI", "RadarEnabled", updateRadar)
+addToggle(pVis, "Fullbright", "Fullbright", applyLightingState)
+addToggle(pVis, "No Fog", "NoFog", applyLightingState)
+addCycle(pVis, "Weather Preset", "WeatherPreset", { "Default", "Purple Dahlia Night", "Crimson Dusk" }, applyLightingState)
+addToggle(pVis, "Anti Blind", "AntiBlind")
+
+addSection(pMain, "Survivor")
+addToggle(pMain, "Anti Fail", "AntiFail")
+addToggle(pMain, "Auto Vault", "AutoVault")
+addToggle(pMain, "Auto Pallet", "AutoPallet")
+addToggle(pMain, "Fake Parry", "FakeParry")
+addToggle(pMain, "Fake Gen (Key: V)", "FakeGen", function(v) fireRem("FakeGen", v) end)
+addToggle(pMain, "Gen Bypass", "GenBypass")
+addToggle(pMain, "Cure Flask Laser", "CureFlaskLaser")
+addSection(pMain, "Fake Perks")
+addToggle(pMain, "Flowstate", "Perk_Flowstate")
+addToggle(pMain, "Quick Recovery", "Perk_QuickRecovery")
+addToggle(pMain, "Perfect Landing", "Perk_PerfectLanding")
+addToggle(pMain, "Adrenaline Rush", "Perk_AdrenalineRush")
+addSection(pMain, "Killer")
+addToggle(pMain, "Auto Hook", "AutoHook")
+addToggle(pMain, "Auto Kick Generator", "AutoKickGen")
+addToggle(pMain, "Auto Drop All Pallets", "AutoDropPallets")
+addToggle(pMain, "Kyst Killer", "KystKiller")
+addButton(pMain, "Fling Nearest", flingNearest)
+
+addSection(pAim, "Silent Aim & Combat")
+addToggle(pAim, "Silent Aim: Twist of Fate", "SilentAim_Twist")
+addToggle(pAim, "Silent Aim: Flashlight", "SilentAim_Flashlight")
+addToggle(pAim, "Silent Aim: Veil (Spear)", "SilentAim_Veil")
+addToggle(pAim, "Aim Lock (Key: B)", "AimLock")
+addToggle(pAim, "Auto Parry", "AutoParry")
+addCycle(pAim, "Auto Skillcheck", "AutoSkillcheck", { "Off", "Normal", "Perfect", "Instant" })
+addToggle(pAim, "Hitbox Expand", "HitboxExpand", applyHitboxExpand)
+addCycle(pAim, "Hitbox Size", "HitboxSize", { 6, 8, 12, 16 }, applyHitboxExpand)
+
+addSection(pMap, "Map & Scan")
+addButton(pMap, "Scan Generators / Pallets & Safe TP", scanAndTeleportSafe)
+
+addSection(pPlayer, "Movement & Avatar")
+addToggle(pPlayer, "Moonwalk", "Moonwalk")
+addToggle(pPlayer, "Target Lock", "TargetLock")
+addToggle(pPlayer, "Spoof Stats", "SpoofStats")
+addToggle(pPlayer, "Hide Name", "HideName")
+addToggle(pPlayer, "Korless Morph", "KorlessMorph", applyKorlessMorph)
+addToggle(pPlayer, "Emote", "EmoteActive")
+addButton(pPlayer, "Copy Avatar", copyAvatar)
+addButton(pPlayer, "Restore Avatar", restoreAvatar)
+
+-- =========================================================
+-- 8. KEYBIND DISPATCHER (NO COLLISION)
+-- =========================================================
+trackConn("InputBegan", UserInputService.InputBegan:Connect(function(input, gp)
+	if gp then return end
+	if input.KeyCode == ZH.Flags.AimLockKey then
+		ZH.API.SetFlag("AimLock", not ZH.Flags.AimLock)
+	elseif input.KeyCode == ZH.Flags.FakeGenKey then
+		ZH.API.SetFlag("FakeGen", not ZH.Flags.FakeGen)
+	end
+end))
