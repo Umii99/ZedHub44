@@ -2,7 +2,7 @@
     ZedHub UI - Violence District
     Theme: Purple Dahlia Transparent (Glass) + Animated Rainbow Border
     Side Pop-up Dropdown (Click Outside to Close) + Floating Serif "Z" Minimize Button
-    Mobile Delta Ready (All Features Placeholders Ready for Logic Injection)
+    Mobile Delta Ready + Integrated Lightweight ESP V2 Engine
 ]]
 
 local Players = game:GetService("Players")
@@ -17,6 +17,9 @@ local ParentGui = (gethui and gethui()) or game:GetService("CoreGui") or LocalPl
 
 if ParentGui:FindFirstChild("ZedHubUI") then
     ParentGui.ZedHubUI:Destroy()
+end
+if ParentGui:FindFirstChild("ZedHub_ESP_Cache") then
+    ParentGui.ZedHub_ESP_Cache:Destroy()
 end
 
 -- Palet Purple Dahlia
@@ -102,7 +105,7 @@ local function MakeDraggable(handle, target)
 end
 
 -- ============================================================
--- VIOLENCE DISTRICT STATES (Siap diisi logika satu per satu)
+-- VIOLENCE DISTRICT STATES
 -- ============================================================
 local States = {
     -- Visual & ESP
@@ -146,6 +149,118 @@ local States = {
     Invisible = false, AntiAFK = true,
     Emote = "None", SpoofStats = false, StreamerMode = false,
 }
+
+-- ============================================================
+-- ESP V2 ENGINE (Lightweight Highlight + BillboardGui - Mobile Ready)
+-- ============================================================
+local ESP_Folder = Create("Folder", { Name = "ZedHub_ESP_Cache" }, ParentGui)
+local ESP_Colors = {
+    Survivor  = Color3.fromRGB(0, 255, 120),
+    Killer    = Color3.fromRGB(255, 55, 75),
+    Spectator = Color3.fromRGB(220, 220, 220),
+    Generator = Color3.fromRGB(0, 170, 255),
+    Hook      = Color3.fromRGB(255, 65, 65),
+    Gate      = Color3.fromRGB(255, 225, 0),
+    Window    = Color3.fromRGB(255, 255, 255),
+    Pallet    = Color3.fromRGB(255, 140, 0),
+    Zombie    = Color3.fromRGB(168, 85, 247),
+}
+local ESP_Objects = {}
+local ESP_Running = true
+
+local function ClearESP(inst)
+    local data = ESP_Objects[inst]
+    if data then
+        if data.Highlight then data.Highlight:Destroy() end
+        if data.Billboard then data.Billboard:Destroy() end
+        ESP_Objects[inst] = nil
+    end
+end
+
+local function ClearAllESP()
+    for inst in pairs(ESP_Objects) do
+        ClearESP(inst)
+    end
+    if ESP_Folder then ESP_Folder:ClearAllChildren() end
+end
+
+local function ApplyESP(adornee, color, labelText, showTag, showDist)
+    if not adornee or not adornee.Parent then return end
+    local data = ESP_Objects[adornee]
+    if not data then
+        data = {}
+        ESP_Objects[adornee] = data
+    end
+
+    if not data.Highlight or not data.Highlight.Parent then
+        local hl = Create("Highlight", {
+            Name = "ZedHL",
+            DepthMode = Enum.HighlightDepthMode.AlwaysOnTop,
+            FillTransparency = 0.78,
+            OutlineTransparency = 0.2,
+        }, ESP_Folder)
+        data.Highlight = hl
+    end
+    data.Highlight.Adornee = adornee
+    data.Highlight.FillColor = color
+    data.Highlight.OutlineColor = color
+
+    if showTag or showDist then
+        local part = adornee:IsA("BasePart") and adornee or adornee:FindFirstChild("HumanoidRootPart") or adornee:FindFirstChildWhichIsA("BasePart")
+        if part then
+            if not data.Billboard or not data.Billboard.Parent then
+                local bb = Create("BillboardGui", {
+                    Name = "ZedTag",
+                    AlwaysOnTop = true,
+                    Size = UDim2.fromOffset(140, 24),
+                    StudsOffset = Vector3.new(0, 2.5, 0),
+                }, ESP_Folder)
+                Create("TextLabel", {
+                    Name = "Label",
+                    Size = UDim2.fromScale(1, 1),
+                    BackgroundTransparency = 1,
+                    Font = Enum.Font.GothamBold,
+                    TextSize = 11,
+                    TextStrokeTransparency = 0.35,
+                }, bb)
+                data.Billboard = bb
+            end
+            data.Billboard.Adornee = part
+            local myChar = LocalPlayer.Character
+            local myRoot = myChar and myChar:FindFirstChild("HumanoidRootPart")
+            local distStr = ""
+            if showDist and myRoot then
+                distStr = " [" .. math.floor((myRoot.Position - part.Position).Magnitude) .. "m]"
+            end
+            local lbl = data.Billboard:FindFirstChild("Label")
+            if lbl then
+                lbl.TextColor3 = color
+                lbl.Text = (showTag and labelText or "") .. distStr
+            end
+        end
+    elseif data.Billboard then
+        data.Billboard:Destroy()
+        data.Billboard = nil
+    end
+end
+
+local function DetectPlayerRole(plr)
+    if plr.Team then
+        local tn = plr.Team.Name:lower()
+        if tn:find("killer") or tn:find("murder") or tn:find("slasher") then
+            return "Killer"
+        elseif tn:find("spec") or tn:find("lobby") then
+            return "Spectator"
+        elseif tn:find("surv") then
+            return "Survivor"
+        end
+    end
+    local char = plr.Character
+    if char and (char:FindFirstChild("Weapon") or char:FindFirstChild("Knife")) then
+        return "Killer"
+    end
+    return "Survivor"
+end
 
 -- ============================================================
 -- ROOT SCREEN GUI
@@ -466,7 +581,10 @@ MiniBtn.MouseButton1Click:Connect(function()
 end)
 
 CloseBtn.MouseButton1Click:Connect(function()
+    ESP_Running = false
     if RenderConn then RenderConn:Disconnect() end
+    ClearAllESP()
+    if ESP_Folder then ESP_Folder:Destroy() end
     ScreenGui:Destroy()
 end)
 
@@ -825,7 +943,7 @@ Create("TextLabel", {
     Size = UDim2.new(1, -24, 0, 18),
     Position = UDim2.fromOffset(14, 38),
     BackgroundTransparency = 1,
-    Text = "Violence District UI ready — siap disambungkan logika satu per satu.",
+    Text = "Violence District UI + ESP V2 aktif. Fitur lain siap disambungkan.",
     TextColor3 = Theme.TextMuted,
     TextSize = 11,
     Font = Enum.Font.Gotham,
@@ -1005,6 +1123,66 @@ AddButton(MiscSec, "Korless Morph", "Morph", false, function() end)
 AddButton(MiscSec, "Copy Avatar", "Copy", false, function() end)
 
 SelectInfo()
+
+-- ============================================================
+-- ESP V2 BACKGROUND LOOP (0.25s interval - anti lag di HP)
+-- ============================================================
+task.spawn(function()
+    while ESP_Running and ScreenGui.Parent do
+        local active = {}
+
+        if States.ESP_Survivor or States.ESP_Killer or States.ESP_Spectator then
+            for _, plr in ipairs(Players:GetPlayers()) do
+                if plr ~= LocalPlayer and plr.Character then
+                    local role = DetectPlayerRole(plr)
+                    local enabled = (role == "Survivor" and States.ESP_Survivor)
+                        or (role == "Killer" and States.ESP_Killer)
+                        or (role == "Spectator" and States.ESP_Spectator)
+                    if enabled then
+                        active[plr.Character] = true
+                        ApplyESP(plr.Character, ESP_Colors[role], plr.Name .. " (" .. role .. ")", States.ESP_Nametags, States.ESP_Distance)
+                    end
+                end
+            end
+        end
+
+        local worldActive = States.ESP_Generator or States.ESP_Hook or States.ESP_Gate or States.ESP_Window or States.ESP_Pallet or States.ESP_Zombie
+        if worldActive then
+            for _, obj in ipairs(workspace:GetDescendants()) do
+                if obj:IsA("Model") or obj:IsA("BasePart") then
+                    local n = obj.Name:lower()
+                    local cat, col
+                    if States.ESP_Generator and n:find("generator") then
+                        cat, col = "Generator", ESP_Colors.Generator
+                    elseif States.ESP_Hook and n:find("hook") then
+                        cat, col = "Hook", ESP_Colors.Hook
+                    elseif States.ESP_Gate and n:find("gate") then
+                        cat, col = "Gate", ESP_Colors.Gate
+                    elseif States.ESP_Window and n:find("window") then
+                        cat, col = "Window", ESP_Colors.Window
+                    elseif States.ESP_Pallet and n:find("pallet") then
+                        cat, col = "Pallet", ESP_Colors.Pallet
+                    elseif States.ESP_Zombie and (n:find("zombie") or n:find("scp")) then
+                        cat, col = "Zombie", ESP_Colors.Zombie
+                    end
+                    if cat then
+                        active[obj] = true
+                        ApplyESP(obj, col, cat, States.ESP_Nametags, States.ESP_Distance)
+                    end
+                end
+            end
+        end
+
+        for inst in pairs(ESP_Objects) do
+            if not active[inst] then
+                ClearESP(inst)
+            end
+        end
+
+        task.wait(0.25)
+    end
+    ClearAllESP()
+end)
 
 -- Animasi Rainbow Border + Live Stats (FPS, Uptime, Ping)
 local startTime = os.clock()
