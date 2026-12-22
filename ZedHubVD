@@ -2,7 +2,7 @@
     ZedHub UI - Violence District
     Theme: Purple Dahlia Transparent (Glass) + Animated Rainbow Border
     Side Pop-up Dropdown (Click Outside to Close) + Floating Serif "Z" Minimize Button
-    Mobile Delta Ready + ESP V2 + Pallet Fix + Hook Counter + No Fog + Fullbright + Weather Themes + Auto Parry + Camera Engine
+    Mobile Delta Ready + ESP V2 + Pallet Fix + Hook Counter + No Fog + Fullbright + Weather Themes + Auto Parry Fix + Parry Circle + Camera Engine
 ]]
 
 local Players = game:GetService("Players")
@@ -14,6 +14,7 @@ local VirtualInputManager = game:GetService("VirtualInputManager")
 local Lighting = game:GetService("Lighting")
 local ContentProvider = game:GetService("ContentProvider")
 local Stats = game:GetService("Stats")
+local Workspace = workspace
 
 local LocalPlayer = Players.LocalPlayer
 local ParentGui = (gethui and gethui()) or game:GetService("CoreGui") or LocalPlayer:WaitForChild("PlayerGui")
@@ -23,6 +24,9 @@ if ParentGui:FindFirstChild("ZedHubUI") then
 end
 if ParentGui:FindFirstChild("ZedHub_ESP_Cache") then
     ParentGui.ZedHub_ESP_Cache:Destroy()
+end
+if Workspace:FindFirstChild("ZedHub_ParryRange") then
+    Workspace.ZedHub_ParryRange:Destroy()
 end
 
 -- Palet Purple Dahlia
@@ -125,7 +129,8 @@ local States = {
     AutoSkillcheck = false, SkillcheckMode = "Perfect", HideSkillcheckUI = false,
     SwiftVault = false, SwiftVaultV2 = false, VaultSpeed = 1.5,
     PalletReflex = false, AutoDodgeSpear = false,
-    AutoParry = false, AutoParryAggressive = false, ParryRange = 8, ParryCooldown = false,
+    AutoParry = false, AutoParryAggressive = false, ShowParryCircle = false,
+    PreciseParryDistance = true, ParryRange = 8, ParryCooldown = false,
     FakeParryType = "Enten", FakeGenerator = false,
     AuraHealSelf = false, AuraHealAll = false, AntiKnock = false,
     FirstPersonSurvivor = false, BoostGenBypass = false,
@@ -158,6 +163,10 @@ local function GetRole(plr)
     if tn:find("killer") then return "Killer" end
     if tn:find("spect") then return "Spectator" end
     return "Survivor"
+end
+
+local function IsKiller(p)
+    return p and GetRole(p) == "Killer"
 end
 
 -- ============================================================
@@ -193,7 +202,7 @@ getgenv().VD_WeatherAtmosphere = nil
 
 local function RemoveFog()
     pcall(function()
-        local map = workspace:FindFirstChild("Map")
+        local map = Workspace:FindFirstChild("Map")
         if map then
             for _, obj in ipairs(map:GetDescendants()) do
                 if obj.Name:lower():find("fog") or obj:IsA("Atmosphere") or obj:IsA("BloomEffect") or obj:IsA("BlurEffect") or obj:IsA("ColorCorrectionEffect") then
@@ -266,7 +275,7 @@ local KYS_WeatherPresets = {
     ["Cherry Blossom (Sakura)"] = {
         Lighting = { FogColor = Color3.fromRGB(255, 200, 220), FogEnd = 600, OutdoorAmbient = Color3.fromRGB(255, 180, 200), ClockTime = 9 },
         CC = { TintColor = Color3.fromRGB(255, 230, 240), Saturation = 0.3 },
-        Particle = { Texture = "rbxasset://textures/particles/sparkles_main.dds", AnchorSize = Vector3.new(160, 1, 160), CameraOffset = Vector3.new(0, 25, -18), Squash = NumberSequence.new(1.2), Color = ColorSequence.new({ ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 220, 235)), ColorSequenceKeypoint.new(0.55, Color3.fromRGB(255, 165, 205)), ColorSequenceKeypoint.new(1, Color3.fromRGB(255, 120, 180)) }), Size = NumberSequence.new(1.25), Rate = 190, Speed = NumberRange.new(5, 10), Lifetime = NumberRange.new(7, 10), EmissionDirection = Enum.NormalId.Bottom, Rotation = NumberRange.new(0, 360), RotSpeed = NumberRange.new(-170, 170), Transparency = NumberSequence.new(0), Acceleration = Vector3.new(14, -5, 5), SpreadAngle = Vector2.new(32, 32), LightEmission = 0.55 }
+        Particle = { Texture = "rbxasset://textures/particles/sparkles_main.dds", AnchorSize = Vector3.new(160, 1, 160), CameraOffset = Vector3.new(0, 25, -18), Squash = NumberSequence.new(1.2), Color = ColorSequence.new({ ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 220, 235)), ColorSequenceKeypoint.new(0.55, ColorSequenceKeypoint.new(255, 165, 205)), ColorSequenceKeypoint.new(1, Color3.fromRGB(255, 120, 180)) }), Size = NumberSequence.new(1.25), Rate = 190, Speed = NumberRange.new(5, 10), Lifetime = NumberRange.new(7, 10), EmissionDirection = Enum.NormalId.Bottom, Rotation = NumberRange.new(0, 360), RotSpeed = NumberRange.new(-170, 170), Transparency = NumberSequence.new(0), Acceleration = Vector3.new(14, -5, 5), SpreadAngle = Vector2.new(32, 32), LightEmission = 0.55 }
     },
     ["Sunset (Golden Hour)"] = {
         Lighting = { FogColor = Color3.fromRGB(255, 120, 50), FogEnd = 1200, OutdoorAmbient = Color3.fromRGB(200, 100, 50), ClockTime = 17.5, Brightness = 1.5 },
@@ -296,11 +305,11 @@ local function VD_UpdateWeatherAnchor()
     local anchor = getgenv().VD_ParticleAnchor
     if not anchor then return end
 
-    if anchor.Parent ~= workspace then
-        pcall(function() anchor.Parent = workspace end)
+    if anchor.Parent ~= Workspace then
+        pcall(function() anchor.Parent = Workspace end)
     end
 
-    local camera = workspace.CurrentCamera
+    local camera = Workspace.CurrentCamera
     if camera then
         local offset = Vector3.new(
             anchor:GetAttribute("VD_CameraOffsetX") or 0,
@@ -477,7 +486,7 @@ local function VD_ApplyWeather(themeName)
             bigLeaves.Parent = anchor
         end
 
-        anchor.Parent = workspace
+        anchor.Parent = Workspace
         getgenv().VD_ParticleAnchor = anchor
 
         if theme.Particle.Texture then
@@ -573,20 +582,88 @@ local function KYS_UpdateHookCounter(enabled)
 end
 
 -- ============================================================
--- AUTO PARRY ENGINE (Normal & Agresif)
+-- AUTO PARRY ENGINE (State-Based Down Check + Dagger Check + Circle)
 -- ============================================================
 local ParryAttached = {}
 local ParryCooldownThread = nil
-local VD_ATTACK_ANIMS = {} -- Tambahkan [AnimationId] = "NamaSerangan" jika diperlukan
+local VD_ATTACK_ANIMS = {} -- Isi [AnimationId] = "NamaSerangan" sesuai build game
+local VD_PARRY_MAX_DIST = 18
+
+local VD_ParryRange = Create("CylinderHandleAdornment", {
+    Name = "ZedHub_ParryRange",
+    Color3 = Color3.fromRGB(168, 85, 247),
+    Transparency = 1,
+    Radius = 8,
+    InnerRadius = 7.85,
+    Height = 0.05,
+    AlwaysOnTop = false,
+}, Workspace)
+
+local function VD_GetParryRemote()
+    local remotes = ReplicatedStorage:FindFirstChild("Remotes")
+    local items = remotes and remotes:FindFirstChild("Items")
+    local dagger = items and items:FindFirstChild("Parrying Dagger")
+    return dagger and dagger:FindFirstChild("parry")
+end
+
+local function HasParryingDagger()
+    local char = LocalPlayer.Character
+    local backpack = LocalPlayer:FindFirstChildOfClass("Backpack")
+    local function hasIn(container)
+        if not container then return false end
+        for _, inst in ipairs(container:GetChildren()) do
+            local n = inst.Name:lower()
+            if n:find("parry") or n:find("dagger") then
+                return true
+            end
+        end
+        return false
+    end
+    return hasIn(char) or hasIn(backpack)
+end
 
 local function IsDowned(char)
     if not char then return true end
-    local ok, knocked = pcall(function() return char:GetAttribute("Knocked") end)
-    return ok and knocked == true
+    local hrp = char:FindFirstChild("HumanoidRootPart")
+    if not hrp then return true end
+    local okState, state = pcall(function() return char:GetAttribute("State") end)
+    if okState and (state == "Downed" or state == "Dead") then
+        return true
+    end
+    local okKnock, knocked = pcall(function() return char:GetAttribute("Knocked") end)
+    return okKnock and knocked == true
 end
 
 local function IsSafeToParry(char)
-    return char ~= nil and not IsDowned(char)
+    return not IsDowned(char)
+end
+
+local function VD_UpdateParryRange()
+    if not VD_ParryRange or not VD_ParryRange.Parent then return end
+    if not States.ShowParryCircle or not States.AutoParry or GetRole(LocalPlayer) ~= "Survivor" then
+        VD_ParryRange.Transparency = 1
+        return
+    end
+
+    local char = LocalPlayer.Character
+    local root = char and char:FindFirstChild("HumanoidRootPart")
+    if not root then
+        VD_ParryRange.Transparency = 1
+        return
+    end
+
+    local currentMaxDist = States.PreciseParryDistance and (tonumber(States.ParryRange) or 8) or VD_PARRY_MAX_DIST
+    VD_ParryRange.Transparency = 0.4
+    VD_ParryRange.Radius = currentMaxDist
+    VD_ParryRange.InnerRadius = math.max(0.1, currentMaxDist - 0.15)
+
+    local params = RaycastParams.new()
+    params.FilterDescendantsInstances = { char }
+    params.FilterType = Enum.RaycastFilterType.Exclude
+
+    local ray = Workspace:Raycast(root.Position, Vector3.new(0, -15, 0), params)
+    local groundPos = ray and ray.Position or (root.Position - Vector3.new(0, 3, 0))
+    VD_ParryRange.CFrame = CFrame.new(groundPos + Vector3.new(0, 0.05, 0)) * CFrame.Angles(math.pi / 2, 0, 0)
 end
 
 local function tapMobileParryButton()
@@ -594,52 +671,49 @@ local function tapMobileParryButton()
     if not playerGui then return end
 
     local survivorMob = playerGui:FindFirstChild("Survivor-mob")
-    local parryBtn = survivorMob
-        and survivorMob:FindFirstChild("Controls")
-        and survivorMob.Controls:FindFirstChild("Gui-mob")
+    local controls = survivorMob and survivorMob:FindFirstChild("Controls")
+    local parryBtn = controls and (controls:FindFirstChild("Gui-mob") or controls:FindFirstChild("parry") or controls:FindFirstChild("Parry"))
 
-    if parryBtn and parryBtn.Visible then
-        if firesignal then
-            pcall(function()
+    if parryBtn and parryBtn.Visible and firesignal then
+        pcall(function()
+            if parryBtn:IsA("GuiButton") then
+                firesignal(parryBtn.MouseButton1Click)
                 firesignal(parryBtn.MouseButton1Down)
                 task.wait(0.01)
                 firesignal(parryBtn.MouseButton1Up)
-            end)
-        end
-    else
-        pcall(function()
-            if mouse2click then
-                mouse2click()
-                return
             end
-            if mouse2press and mouse2release then
-                mouse2press()
-                task.wait(0.01)
-                mouse2release()
-                return
-            end
-            if MouseButton2Click then
-                MouseButton2Click()
-                return
-            end
-            VirtualInputManager:SendMouseButtonEvent(0, 0, 1, true, game, 0)
-            task.wait(0.01)
-            VirtualInputManager:SendMouseButtonEvent(0, 0, 1, false, game, 0)
         end)
+        return
     end
+
+    pcall(function()
+        if mouse2click then
+            mouse2click()
+            return
+        end
+        if mouse2press and mouse2release then
+            mouse2press()
+            task.wait(0.01)
+            mouse2release()
+            return
+        end
+        VirtualInputManager:SendMouseButtonEvent(0, 0, 1, true, game, 0)
+        task.wait(0.01)
+        VirtualInputManager:SendMouseButtonEvent(0, 0, 1, false, game, 0)
+    end)
 end
 
 local function ExecuteParry()
     if States.ParryCooldown then return end
+    if GetRole(LocalPlayer) ~= "Survivor" then return end
+    if not HasParryingDagger() then return end
+
     pcall(function()
-        local remotes = ReplicatedStorage:FindFirstChild("Remotes")
-        local items = remotes and remotes:FindFirstChild("Items")
-        local dagger = items and items:FindFirstChild("Parrying Dagger")
-        local parryRemote = dagger and dagger:FindFirstChild("parry")
+        local parryRemote = VD_GetParryRemote()
         if parryRemote then
-            for i = 1, 10 do
-                parryRemote:FireServer()
-            end
+            parryRemote:FireServer()
+            task.wait(0.02)
+            parryRemote:FireServer()
         end
         task.spawn(tapMobileParryButton)
     end)
@@ -668,6 +742,62 @@ ListenToParryResult()
 
 local ESP_Running = true
 
+local function EvaluateParryTrack(kChar, track)
+    if not States.AutoParry or States.ParryCooldown then return end
+    if GetRole(LocalPlayer) ~= "Survivor" then return end
+    if not HasParryingDagger() then return end
+
+    local animId = track.Animation and track.Animation.AnimationId or ""
+    if next(VD_ATTACK_ANIMS) ~= nil and not VD_ATTACK_ANIMS[animId] then
+        return
+    end
+
+    local myChar = LocalPlayer.Character
+    if not IsSafeToParry(myChar) then return end
+
+    local myHRP = myChar and myChar:FindFirstChild("HumanoidRootPart")
+    local kHRP = kChar:FindFirstChild("HumanoidRootPart")
+    if not myHRP or not kHRP then return end
+
+    local startDistance = (myHRP.Position - kHRP.Position).Magnitude
+
+    if States.AutoParryAggressive then
+        local aggressiveRadius = 12
+        local detectionRadius = (tonumber(States.ParryRange) or 8) + 5
+        if startDistance > detectionRadius then return end
+        if startDistance <= aggressiveRadius then
+            ExecuteParry()
+        else
+            local tracker
+            local startTime = os.clock()
+            tracker = RunService.Heartbeat:Connect(function()
+                if not ESP_Running or os.clock() - startTime >= 1.5 or States.ParryCooldown or not myHRP or not kHRP or not IsSafeToParry(myChar) then
+                    if tracker then tracker:Disconnect() end
+                    return
+                end
+                if (myHRP.Position - kHRP.Position).Magnitude <= aggressiveRadius then
+                    ExecuteParry()
+                    if tracker then tracker:Disconnect() end
+                end
+            end)
+        end
+    else
+        if startDistance > (tonumber(States.ParryRange) or 8) then return end
+        local myPosFlat = Vector3.new(myHRP.Position.X, 0, myHRP.Position.Z)
+        local kPosFlat = Vector3.new(kHRP.Position.X, 0, kHRP.Position.Z)
+        local flatDelta = myPosFlat - kPosFlat
+        if flatDelta.Magnitude > 0 then
+            local flatDirection = flatDelta.Unit
+            local kLookFlat = Vector3.new(kHRP.CFrame.LookVector.X, 0, kHRP.CFrame.LookVector.Z)
+            if kLookFlat.Magnitude > 0 then
+                local isFacing = kLookFlat.Unit:Dot(flatDirection)
+                if isFacing < 0.6 then return end
+            end
+        end
+        ExecuteParry()
+    end
+end
+
 local function AttachParrySensor(kChar)
     if not kChar or ParryAttached[kChar] then return end
     ParryAttached[kChar] = true
@@ -690,62 +820,17 @@ local function AttachParrySensor(kChar)
         end
     end)
 
+    for _, playingTrack in ipairs(animator:GetPlayingAnimationTracks()) do
+        task.spawn(EvaluateParryTrack, kChar, playingTrack)
+    end
+
     animator.AnimationPlayed:Connect(function(track)
-        if not States.AutoParry or States.ParryCooldown then return end
-
-        local animId = track.Animation and track.Animation.AnimationId or ""
-        local attackName = VD_ATTACK_ANIMS[animId]
-        if not attackName then return end
-
-        local myChar = LocalPlayer.Character
-        if IsDowned(myChar) or not IsSafeToParry(myChar) then return end
-
-        local myHRP = myChar and myChar:FindFirstChild("HumanoidRootPart")
-        local kHRP = kChar:FindFirstChild("HumanoidRootPart")
-        if not myHRP or not kHRP then return end
-
-        local startDistance = (myHRP.Position - kHRP.Position).Magnitude
-
-        if States.AutoParryAggressive then
-            local aggressiveRadius = 12
-            local detectionRadius = (tonumber(States.ParryRange) or 8) + 5
-            if startDistance > detectionRadius then return end
-            if startDistance <= aggressiveRadius then
-                ExecuteParry()
-            else
-                local tracker
-                local startTime = os.clock()
-                tracker = RunService.Heartbeat:Connect(function()
-                    if not ESP_Running or os.clock() - startTime >= 1.5 or States.ParryCooldown or not myHRP or not kHRP or IsDowned(myChar) then
-                        if tracker then tracker:Disconnect() end
-                        return
-                    end
-                    if (myHRP.Position - kHRP.Position).Magnitude <= aggressiveRadius then
-                        ExecuteParry()
-                        if tracker then tracker:Disconnect() end
-                    end
-                end)
-            end
-        else
-            if startDistance > (tonumber(States.ParryRange) or 8) then return end
-            local myPosFlat = Vector3.new(myHRP.Position.X, 0, myHRP.Position.Z)
-            local kPosFlat = Vector3.new(kHRP.Position.X, 0, kHRP.Position.Z)
-            local flatDelta = myPosFlat - kPosFlat
-            if flatDelta.Magnitude > 0 then
-                local flatDirection = flatDelta.Unit
-                local kLookFlat = Vector3.new(kHRP.CFrame.LookVector.X, 0, kHRP.CFrame.LookVector.Z)
-                if kLookFlat.Magnitude > 0 then
-                    local isFacing = kLookFlat.Unit:Dot(flatDirection)
-                    if isFacing < 0.6 then return end
-                end
-            end
-            ExecuteParry()
-        end
+        EvaluateParryTrack(kChar, track)
     end)
 end
 
 local function TryAttachParry(p)
-    if p ~= LocalPlayer and GetRole(p) == "Killer" and p.Character then
+    if p ~= LocalPlayer and IsKiller(p) and p.Character then
         AttachParrySensor(p.Character)
     end
 end
@@ -773,7 +858,7 @@ getgenv().KYS_ZoomWasActive        = false
 getgenv().KYS_shiftLockWasActive   = false
 
 local function UpdateCameraFOV()
-    local cam = workspace.CurrentCamera
+    local cam = Workspace.CurrentCamera
     if not cam then return end
     local targetFOV = tonumber(States.CameraFOV) or 70
 
@@ -793,9 +878,9 @@ local function UpdateCameraFOV()
 end
 
 local function UpdateThirdPerson()
-    local cam = workspace.CurrentCamera
+    local cam = Workspace.CurrentCamera
     if not cam then return end
-    local shouldBeActive = States.ThirdPersonKiller and GetRole(LocalPlayer) == "Killer"
+    local shouldBeActive = States.ThirdPersonKiller and IsKiller(LocalPlayer)
     local char = LocalPlayer.Character
     local hum = char and char:FindFirstChildOfClass("Humanoid")
 
@@ -826,7 +911,7 @@ local function UpdateShiftLock()
     local char = LocalPlayer.Character
     local hum  = char and char:FindFirstChildOfClass("Humanoid")
     local root = char and char:FindFirstChild("HumanoidRootPart")
-    local cam  = workspace.CurrentCamera
+    local cam  = Workspace.CurrentCamera
 
     if States.ShiftLock then
         if not char or not root or not cam then return end
@@ -1033,10 +1118,7 @@ end
 
 local function IsSurvivorKnocked(plr)
     if not plr or not plr.Character then return false end
-    local char = plr.Character
-    local ok1, v1 = pcall(function() return char:GetAttribute("Knocked") end)
-    local ok2, v2 = pcall(function() return plr:GetAttribute("Knocked") end)
-    return (ok1 and v1 == true) or (ok2 and v2 == true)
+    return IsDowned(plr.Character)
 end
 
 local function ClearESP(inst)
@@ -1179,7 +1261,7 @@ local function RegisterWorldObj(obj)
         TryRegisterModel(obj)
     elseif obj:IsA("BasePart") then
         local parent = obj.Parent
-        while parent and parent ~= workspace do
+        while parent and parent ~= Workspace do
             if parent:IsA("Model") then
                 TryRegisterModel(parent)
                 if ValidCats[parent.Name] or parent.Name:lower():find("pallet") then
@@ -1193,11 +1275,11 @@ end
 
 local function ScanMapRoots()
     local roots = {}
-    local m1 = workspace:FindFirstChild("Map")
-    local m2 = workspace:FindFirstChild("Map1")
+    local m1 = Workspace:FindFirstChild("Map")
+    local m2 = Workspace:FindFirstChild("Map1")
     if m1 then table.insert(roots, m1) end
     if m2 then table.insert(roots, m2) end
-    if #roots == 0 then table.insert(roots, workspace) end
+    if #roots == 0 then table.insert(roots, Workspace) end
 
     for _, root in ipairs(roots) do
         for _, obj in ipairs(root:GetDescendants()) do
@@ -1207,14 +1289,14 @@ local function ScanMapRoots()
 end
 
 ScanMapRoots()
-local DescAddedConn = workspace.DescendantAdded:Connect(function(obj)
+local DescAddedConn = Workspace.DescendantAdded:Connect(function(obj)
     RegisterWorldObj(obj)
     if obj:IsA("Folder") and (obj.Name == "Map" or obj.Name == "Map1") then
         task.delay(0.5, ScanMapRoots)
     end
 end)
 
-local DescRemovedConn = workspace.DescendantRemoving:Connect(function(obj)
+local DescRemovedConn = Workspace.DescendantRemoving:Connect(function(obj)
     for _, tbl in pairs(WorldReg) do
         if tbl[obj] then
             ClearESP(obj)
@@ -1543,10 +1625,12 @@ CloseBtn.MouseButton1Click:Connect(function()
     ESP_Running = false
     States.HookCounter = false
     States.AutoParry = false
+    States.ShowParryCircle = false
     States.CameraFOV = 70
     States.ThirdPersonKiller = false
     States.ShiftLock = false
     States.InfinityZoom = false
+    VD_UpdateParryRange()
     UpdateCameraFOV()
     UpdateThirdPerson()
     UpdateShiftLock()
@@ -1559,6 +1643,7 @@ CloseBtn.MouseButton1Click:Connect(function()
     if DescRemovedConn then DescRemovedConn:Disconnect() end
     ClearAllESP()
     if ESP_Folder then ESP_Folder:Destroy() end
+    if VD_ParryRange then VD_ParryRange:Destroy() end
     ScreenGui:Destroy()
 end)
 
@@ -1917,7 +2002,7 @@ Create("TextLabel", {
     Size = UDim2.new(1, -24, 0, 18),
     Position = UDim2.fromOffset(14, 38),
     BackgroundTransparency = 1,
-    Text = "ESP V2 + Pallet + Hook + No Fog + Fullbright + Weather + Auto Parry + Camera.",
+    Text = "ESP V2 + Pallet + Hook + No Fog + Fullbright + Weather + Parry Fix + Camera.",
     TextColor3 = Theme.TextMuted,
     TextSize = 11,
     Font = Enum.Font.Gotham,
@@ -2040,11 +2125,20 @@ end)
 AddToggle(ParrySec, "Auto Parry Agresif", false, function(s)
     States.AutoParryAggressive = s
 end)
+AddToggle(ParrySec, "Show Parry Circle", false, function(s)
+    States.ShowParryCircle = s
+end)
+AddToggle(ParrySec, "Precise Parry Distance", true, function(s)
+    States.PreciseParryDistance = s
+end)
 AddInput(ParrySec, "Parry Distance Trigger (2-25)", "8", "8", function(v)
     States.ParryRange = math.clamp(tonumber(v) or 8, 2, 25)
 end)
+AddButton(ParrySec, "Manual Parry Test", "Parry", true, function()
+    ExecuteParry()
+end)
 AddDropdown(ParrySec, "Fake Parry Item", {"Enten", "Stopwatch", "Fih", "BloodShield"}, "Enten", function(v) States.FakeParryType = v end, false)
-AddButton(ParrySec, "Trigger Fake Parry", "Execute", true, function() end)
+AddButton(ParrySec, "Trigger Fake Parry", "Execute", false, function() end)
 AddToggle(ParrySec, "Fake Generator", false, function(s) States.FakeGenerator = s end)
 AddToggle(ParrySec, "Aura Heal (Self)", false, function(s) States.AuraHealSelf = s end)
 AddToggle(ParrySec, "Aura Heal (All)", false, function(s) States.AuraHealAll = s end)
@@ -2292,7 +2386,7 @@ task.spawn(function()
     ClearAllESP()
 end)
 
--- Animasi Rainbow Border + Weather Anchor + Camera Engine + Live Stats (FPS, Uptime, Ping)
+-- Animasi Rainbow Border + Weather Anchor + Parry Circle + Camera Engine + Live Stats
 local startTime = os.clock()
 local frameCount, lastTick, rot = 0, os.clock(), 0
 
@@ -2306,6 +2400,7 @@ RenderConn = RunService.RenderStepped:Connect(function(dt)
         VD_UpdateWeatherAnchor()
     end
 
+    VD_UpdateParryRange()
     UpdateCameraFOV()
     UpdateThirdPerson()
     UpdateShiftLock()
