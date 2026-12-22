@@ -2,7 +2,7 @@
     ZedHub UI - Violence District
     Theme: Purple Dahlia Transparent (Glass) + Animated Rainbow Border
     Side Pop-up Dropdown (Click Outside to Close) + Floating Serif "Z" Minimize Button
-    Mobile Delta Ready + ESP V2 + Pallet Fix + Hook Counter + No Fog + Fullbright + Weather Themes
+    Mobile Delta Ready + ESP V2 + Pallet Fix + Hook Counter + No Fog + Fullbright + Weather Themes + Auto Parry + Camera Engine
 ]]
 
 local Players = game:GetService("Players")
@@ -10,6 +10,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
+local VirtualInputManager = game:GetService("VirtualInputManager")
 local Lighting = game:GetService("Lighting")
 local ContentProvider = game:GetService("ContentProvider")
 local Stats = game:GetService("Stats")
@@ -124,7 +125,7 @@ local States = {
     AutoSkillcheck = false, SkillcheckMode = "Perfect", HideSkillcheckUI = false,
     SwiftVault = false, SwiftVaultV2 = false, VaultSpeed = 1.5,
     PalletReflex = false, AutoDodgeSpear = false,
-    AutoParry = false, AutoParryAggressive = false, ParryRange = 15,
+    AutoParry = false, AutoParryAggressive = false, ParryRange = 8, ParryCooldown = false,
     FakeParryType = "Enten", FakeGenerator = false,
     AuraHealSelf = false, AuraHealAll = false, AntiKnock = false,
     FirstPersonSurvivor = false, BoostGenBypass = false,
@@ -151,6 +152,13 @@ local States = {
     Invisible = false, AntiAFK = true,
     Emote = "None", SpoofStats = false, StreamerMode = false,
 }
+
+local function GetRole(plr)
+    local tn = plr.Team and plr.Team.Name and plr.Team.Name:lower() or ""
+    if tn:find("killer") then return "Killer" end
+    if tn:find("spect") then return "Spectator" end
+    return "Survivor"
+end
 
 -- ============================================================
 -- LIGHTING CACHE, NO FOG, FULLBRIGHT, WEATHER & HOOK COUNTER
@@ -565,6 +573,292 @@ local function KYS_UpdateHookCounter(enabled)
 end
 
 -- ============================================================
+-- AUTO PARRY ENGINE (Normal & Agresif)
+-- ============================================================
+local ParryAttached = {}
+local ParryCooldownThread = nil
+local VD_ATTACK_ANIMS = {} -- Tambahkan [AnimationId] = "NamaSerangan" jika diperlukan
+
+local function IsDowned(char)
+    if not char then return true end
+    local ok, knocked = pcall(function() return char:GetAttribute("Knocked") end)
+    return ok and knocked == true
+end
+
+local function IsSafeToParry(char)
+    return char ~= nil and not IsDowned(char)
+end
+
+local function tapMobileParryButton()
+    local playerGui = LocalPlayer:FindFirstChild("PlayerGui")
+    if not playerGui then return end
+
+    local survivorMob = playerGui:FindFirstChild("Survivor-mob")
+    local parryBtn = survivorMob
+        and survivorMob:FindFirstChild("Controls")
+        and survivorMob.Controls:FindFirstChild("Gui-mob")
+
+    if parryBtn and parryBtn.Visible then
+        if firesignal then
+            pcall(function()
+                firesignal(parryBtn.MouseButton1Down)
+                task.wait(0.01)
+                firesignal(parryBtn.MouseButton1Up)
+            end)
+        end
+    else
+        pcall(function()
+            if mouse2click then
+                mouse2click()
+                return
+            end
+            if mouse2press and mouse2release then
+                mouse2press()
+                task.wait(0.01)
+                mouse2release()
+                return
+            end
+            if MouseButton2Click then
+                MouseButton2Click()
+                return
+            end
+            VirtualInputManager:SendMouseButtonEvent(0, 0, 1, true, game, 0)
+            task.wait(0.01)
+            VirtualInputManager:SendMouseButtonEvent(0, 0, 1, false, game, 0)
+        end)
+    end
+end
+
+local function ExecuteParry()
+    if States.ParryCooldown then return end
+    pcall(function()
+        local remotes = ReplicatedStorage:FindFirstChild("Remotes")
+        local items = remotes and remotes:FindFirstChild("Items")
+        local dagger = items and items:FindFirstChild("Parrying Dagger")
+        local parryRemote = dagger and dagger:FindFirstChild("parry")
+        if parryRemote then
+            for i = 1, 10 do
+                parryRemote:FireServer()
+            end
+        end
+        task.spawn(tapMobileParryButton)
+    end)
+end
+
+local function ListenToParryResult()
+    task.spawn(function()
+        local remotes = ReplicatedStorage:WaitForChild("Remotes", 5)
+        local items = remotes and remotes:WaitForChild("Items", 5)
+        local dagger = items and items:WaitForChild("Parrying Dagger", 5)
+        local parryResultRemote = dagger and dagger:WaitForChild("parryResult", 5)
+
+        if parryResultRemote then
+            parryResultRemote.OnClientEvent:Connect(function(arg1, arg2)
+                local cdDur = tonumber(arg2) or ((arg1 == true) and 90 or 60)
+                States.ParryCooldown = true
+                if ParryCooldownThread then task.cancel(ParryCooldownThread) end
+                ParryCooldownThread = task.delay(cdDur, function()
+                    States.ParryCooldown = false
+                end)
+            end)
+        end
+    end)
+end
+ListenToParryResult()
+
+local ESP_Running = true
+
+local function AttachParrySensor(kChar)
+    if not kChar or ParryAttached[kChar] then return end
+    ParryAttached[kChar] = true
+
+    local humanoid = kChar:FindFirstChild("Humanoid") or kChar:WaitForChild("Humanoid", 5)
+    if not humanoid then return end
+    local animator = humanoid:FindFirstChildOfClass("Animator") or humanoid:WaitForChild("Animator", 5)
+    if not animator then return end
+
+    humanoid.ChildAdded:Connect(function(child)
+        if child:IsA("Animator") then
+            ParryAttached[kChar] = nil
+            AttachParrySensor(kChar)
+        end
+    end)
+
+    kChar.AncestryChanged:Connect(function(_, parent)
+        if not parent then
+            ParryAttached[kChar] = nil
+        end
+    end)
+
+    animator.AnimationPlayed:Connect(function(track)
+        if not States.AutoParry or States.ParryCooldown then return end
+
+        local animId = track.Animation and track.Animation.AnimationId or ""
+        local attackName = VD_ATTACK_ANIMS[animId]
+        if not attackName then return end
+
+        local myChar = LocalPlayer.Character
+        if IsDowned(myChar) or not IsSafeToParry(myChar) then return end
+
+        local myHRP = myChar and myChar:FindFirstChild("HumanoidRootPart")
+        local kHRP = kChar:FindFirstChild("HumanoidRootPart")
+        if not myHRP or not kHRP then return end
+
+        local startDistance = (myHRP.Position - kHRP.Position).Magnitude
+
+        if States.AutoParryAggressive then
+            local aggressiveRadius = 12
+            local detectionRadius = (tonumber(States.ParryRange) or 8) + 5
+            if startDistance > detectionRadius then return end
+            if startDistance <= aggressiveRadius then
+                ExecuteParry()
+            else
+                local tracker
+                local startTime = os.clock()
+                tracker = RunService.Heartbeat:Connect(function()
+                    if not ESP_Running or os.clock() - startTime >= 1.5 or States.ParryCooldown or not myHRP or not kHRP or IsDowned(myChar) then
+                        if tracker then tracker:Disconnect() end
+                        return
+                    end
+                    if (myHRP.Position - kHRP.Position).Magnitude <= aggressiveRadius then
+                        ExecuteParry()
+                        if tracker then tracker:Disconnect() end
+                    end
+                end)
+            end
+        else
+            if startDistance > (tonumber(States.ParryRange) or 8) then return end
+            local myPosFlat = Vector3.new(myHRP.Position.X, 0, myHRP.Position.Z)
+            local kPosFlat = Vector3.new(kHRP.Position.X, 0, kHRP.Position.Z)
+            local flatDelta = myPosFlat - kPosFlat
+            if flatDelta.Magnitude > 0 then
+                local flatDirection = flatDelta.Unit
+                local kLookFlat = Vector3.new(kHRP.CFrame.LookVector.X, 0, kHRP.CFrame.LookVector.Z)
+                if kLookFlat.Magnitude > 0 then
+                    local isFacing = kLookFlat.Unit:Dot(flatDirection)
+                    if isFacing < 0.6 then return end
+                end
+            end
+            ExecuteParry()
+        end
+    end)
+end
+
+local function TryAttachParry(p)
+    if p ~= LocalPlayer and GetRole(p) == "Killer" and p.Character then
+        AttachParrySensor(p.Character)
+    end
+end
+
+local function SetupParryPlayer(p)
+    if p == LocalPlayer then return end
+    p.CharacterAdded:Connect(function() TryAttachParry(p) end)
+    p:GetPropertyChangedSignal("Team"):Connect(function() TryAttachParry(p) end)
+    if p.Character then TryAttachParry(p) end
+end
+
+for _, p in ipairs(Players:GetPlayers()) do SetupParryPlayer(p) end
+Players.PlayerAdded:Connect(SetupParryPlayer)
+
+-- ============================================================
+-- CAMERA ENGINE (FOV, Third Person Killer, Shift Lock, Infinity Zoom)
+-- ============================================================
+getgenv().KYS_OriginalFOV          = nil
+getgenv().KYS_OriginalCameraType   = nil
+getgenv().KYS_OriginalCameraOffset = nil
+getgenv().KYS_OriginalMaxZoom      = nil
+getgenv().KYS_ThirdPersonWasActive = false
+getgenv().KYS_FOVWasActive         = false
+getgenv().KYS_ZoomWasActive        = false
+getgenv().KYS_shiftLockWasActive   = false
+
+local function UpdateCameraFOV()
+    local cam = workspace.CurrentCamera
+    if not cam then return end
+    local targetFOV = tonumber(States.CameraFOV) or 70
+
+    if targetFOV ~= 70 then
+        if not getgenv().KYS_FOVWasActive then
+            getgenv().KYS_OriginalFOV = cam.FieldOfView
+            getgenv().KYS_FOVWasActive = true
+        end
+        cam.FieldOfView = math.clamp(targetFOV, 30, 120)
+    elseif getgenv().KYS_FOVWasActive then
+        if getgenv().KYS_OriginalFOV then
+            cam.FieldOfView = getgenv().KYS_OriginalFOV
+        end
+        getgenv().KYS_OriginalFOV = nil
+        getgenv().KYS_FOVWasActive = false
+    end
+end
+
+local function UpdateThirdPerson()
+    local cam = workspace.CurrentCamera
+    if not cam then return end
+    local shouldBeActive = States.ThirdPersonKiller and GetRole(LocalPlayer) == "Killer"
+    local char = LocalPlayer.Character
+    local hum = char and char:FindFirstChildOfClass("Humanoid")
+
+    if shouldBeActive then
+        if not getgenv().KYS_ThirdPersonWasActive then
+            getgenv().KYS_OriginalCameraType = cam.CameraType
+            getgenv().KYS_OriginalCameraOffset = hum and hum.CameraOffset or Vector3.new(0, 0, 0)
+            getgenv().KYS_ThirdPersonWasActive = true
+        end
+        cam.CameraType = Enum.CameraType.Custom
+        if hum then
+            hum.CameraOffset = Vector3.new(2, 1, 8)
+        end
+    elseif getgenv().KYS_ThirdPersonWasActive then
+        if getgenv().KYS_OriginalCameraType then
+            cam.CameraType = getgenv().KYS_OriginalCameraType
+            getgenv().KYS_OriginalCameraType = nil
+        end
+        if hum then
+            hum.CameraOffset = getgenv().KYS_OriginalCameraOffset or Vector3.new(0, 0, 0)
+        end
+        getgenv().KYS_OriginalCameraOffset = nil
+        getgenv().KYS_ThirdPersonWasActive = false
+    end
+end
+
+local function UpdateShiftLock()
+    local char = LocalPlayer.Character
+    local hum  = char and char:FindFirstChildOfClass("Humanoid")
+    local root = char and char:FindFirstChild("HumanoidRootPart")
+    local cam  = workspace.CurrentCamera
+
+    if States.ShiftLock then
+        if not char or not root or not cam then return end
+        if hum then hum.AutoRotate = false end
+        getgenv().KYS_shiftLockWasActive = true
+
+        local flatLook = Vector3.new(cam.CFrame.LookVector.X, 0, cam.CFrame.LookVector.Z)
+        if flatLook.Magnitude > 0.001 then
+            local lookUnit = flatLook.Unit
+            root.CFrame = CFrame.new(root.Position, root.Position + lookUnit)
+        end
+    elseif getgenv().KYS_shiftLockWasActive then
+        if hum then hum.AutoRotate = true end
+        getgenv().KYS_shiftLockWasActive = false
+    end
+end
+
+local function UpdateInfinityZoom()
+    if States.InfinityZoom then
+        if not getgenv().KYS_ZoomWasActive then
+            getgenv().KYS_OriginalMaxZoom = LocalPlayer.CameraMaxZoomDistance
+            getgenv().KYS_ZoomWasActive = true
+        end
+        LocalPlayer.CameraMaxZoomDistance = 1000
+    elseif getgenv().KYS_ZoomWasActive then
+        LocalPlayer.CameraMaxZoomDistance = getgenv().KYS_OriginalMaxZoom or 128
+        getgenv().KYS_OriginalMaxZoom = nil
+        getgenv().KYS_ZoomWasActive = false
+    end
+end
+
+-- ============================================================
 -- ESP V2 ENGINE (Violence District + Pallet + Di Hook + Knock + Item Icons)
 -- ============================================================
 local ESP_Folder = Create("Folder", { Name = "ZedHub_ESP_Cache" }, ParentGui)
@@ -584,7 +878,6 @@ local ESP_Objects = {}
 local ItemDisplayNames = {}
 local ItemImageCache = {}
 local WorldReg = { Generator = {}, Hook = {}, Gate = {}, Window = {}, Palletwrong = {}, SCPZombie = {} }
-local ESP_Running = true
 
 local function ValidPart(p)
     return p and p.Parent and p:IsA("BasePart")
@@ -598,13 +891,6 @@ local function FirstBasePart(inst)
         return inst:FindFirstChildWhichIsA("BasePart", true)
     end
     return nil
-end
-
-local function GetRole(plr)
-    local tn = plr.Team and plr.Team.Name and plr.Team.Name:lower() or ""
-    if tn:find("killer") then return "Killer" end
-    if tn:find("spect") then return "Spectator" end
-    return "Survivor"
 end
 
 local function GetSurvivorItem(plr)
@@ -1256,6 +1542,15 @@ end)
 CloseBtn.MouseButton1Click:Connect(function()
     ESP_Running = false
     States.HookCounter = false
+    States.AutoParry = false
+    States.CameraFOV = 70
+    States.ThirdPersonKiller = false
+    States.ShiftLock = false
+    States.InfinityZoom = false
+    UpdateCameraFOV()
+    UpdateThirdPerson()
+    UpdateShiftLock()
+    UpdateInfinityZoom()
     KYS_UpdateHookCounter(false)
     RestoreFog()
     VD_ApplyWeather("Default")
@@ -1622,7 +1917,7 @@ Create("TextLabel", {
     Size = UDim2.new(1, -24, 0, 18),
     Position = UDim2.fromOffset(14, 38),
     BackgroundTransparency = 1,
-    Text = "ESP V2 + Pallet Fix + Hook Counter + No Fog + Fullbright + Weather Themes.",
+    Text = "ESP V2 + Pallet + Hook + No Fog + Fullbright + Weather + Auto Parry + Camera.",
     TextColor3 = Theme.TextMuted,
     TextSize = 11,
     Font = Enum.Font.Gotham,
@@ -1739,9 +2034,15 @@ AddToggle(SkillSec, "Pallet Reflex", false, function(s) States.PalletReflex = s 
 AddToggle(SkillSec, "Auto Dodge Spear", false, function(s) States.AutoDodgeSpear = s end)
 
 local ParrySec = CreateAccordion(SurvivorPage, "Parry & Survival", false)
-AddToggle(ParrySec, "Auto Parry", false, function(s) States.AutoParry = s end)
-AddToggle(ParrySec, "Auto Parry Agresif", false, function(s) States.AutoParryAggressive = s end)
-AddInput(ParrySec, "Parry Range", "15", "15", function(v) States.ParryRange = tonumber(v) or 15 end)
+AddToggle(ParrySec, "Auto Parry", false, function(s)
+    States.AutoParry = s
+end)
+AddToggle(ParrySec, "Auto Parry Agresif", false, function(s)
+    States.AutoParryAggressive = s
+end)
+AddInput(ParrySec, "Parry Distance Trigger (2-25)", "8", "8", function(v)
+    States.ParryRange = math.clamp(tonumber(v) or 8, 2, 25)
+end)
 AddDropdown(ParrySec, "Fake Parry Item", {"Enten", "Stopwatch", "Fih", "BloodShield"}, "Enten", function(v) States.FakeParryType = v end, false)
 AddButton(ParrySec, "Trigger Fake Parry", "Execute", true, function() end)
 AddToggle(ParrySec, "Fake Generator", false, function(s) States.FakeGenerator = s end)
@@ -1824,6 +2125,18 @@ AddButton(MiscSec, "Korless Morph", "Morph", false, function() end)
 AddButton(MiscSec, "Copy Avatar", "Copy", false, function() end)
 
 SelectInfo()
+
+-- ============================================================
+-- AUTO PARRY SENSOR REFRESH LOOP (5s)
+-- ============================================================
+task.spawn(function()
+    while ESP_Running and ScreenGui.Parent do
+        task.wait(5)
+        for _, p in ipairs(Players:GetPlayers()) do
+            TryAttachParry(p)
+        end
+    end
+end)
 
 -- ============================================================
 -- FULLBRIGHT & WEATHER LIGHTING LOOP (0.5s)
@@ -1979,7 +2292,7 @@ task.spawn(function()
     ClearAllESP()
 end)
 
--- Animasi Rainbow Border + Weather Anchor + Live Stats (FPS, Uptime, Ping)
+-- Animasi Rainbow Border + Weather Anchor + Camera Engine + Live Stats (FPS, Uptime, Ping)
 local startTime = os.clock()
 local frameCount, lastTick, rot = 0, os.clock(), 0
 
@@ -1992,6 +2305,11 @@ RenderConn = RunService.RenderStepped:Connect(function(dt)
     if getgenv().VD_ParticleAnchor then
         VD_UpdateWeatherAnchor()
     end
+
+    UpdateCameraFOV()
+    UpdateThirdPerson()
+    UpdateShiftLock()
+    UpdateInfinityZoom()
 
     frameCount += 1
     local now = os.clock()
