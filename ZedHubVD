@@ -2,7 +2,7 @@
     ZedHub UI - Violence District
     Theme: Purple Dahlia Transparent (Glass) + Animated Rainbow Border
     Side Pop-up Dropdown (Click Outside to Close) + Floating Serif "Z" Minimize Button
-    Mobile Delta Ready + ESP V2 + Pallet Fix + Hook Counter + No Fog + Fullbright + Weather Themes + Auto Parry + Camera Engine
+    Mobile Delta Ready + ESP V2 + Pallet Fix + Hook Counter + No Fog + Fullbright + Weather Themes + Auto Parry (Patched) + Camera Engine
 ]]
 
 local Players = game:GetService("Players")
@@ -573,20 +573,50 @@ local function KYS_UpdateHookCounter(enabled)
 end
 
 -- ============================================================
--- AUTO PARRY ENGINE (Normal & Agresif)
+-- AUTO PARRY ENGINE (Normal & Agresif - Patched)
 -- ============================================================
 local ParryAttached = {}
 local ParryCooldownThread = nil
-local VD_ATTACK_ANIMS = {} -- Tambahkan [AnimationId] = "NamaSerangan" jika diperlukan
+local ParryLastTrigger = 0
+local VD_ATTACK_ANIMS = {} -- Opsional: isi [AnimationId] = "Nama" untuk whitelist; kosong = terima semua animasi Killer
 
 local function IsDowned(char)
     if not char then return true end
-    local ok, knocked = pcall(function() return char:GetAttribute("Knocked") end)
-    return ok and knocked == true
+    local okK, knocked = pcall(function() return char:GetAttribute("Knocked") end)
+    if okK and knocked == true then return true end
+    local okS, state = pcall(function() return char:GetAttribute("State") end)
+    if okS and (state == "Downed" or state == "Dead") then return true end
+    local hum = char:FindFirstChildOfClass("Humanoid")
+    return hum and hum.Health <= 0 or false
 end
 
 local function IsSafeToParry(char)
     return char ~= nil and not IsDowned(char)
+end
+
+local function HasParryingDagger()
+    local ok, found = pcall(function()
+        local function scan(container)
+            if not container then return false end
+            for _, obj in ipairs(container:GetChildren()) do
+                local n = obj.Name:lower()
+                if n:find("parry") or n:find("dagger") then return true end
+            end
+            return false
+        end
+        return scan(LocalPlayer.Character) or scan(LocalPlayer:FindFirstChildOfClass("Backpack"))
+    end)
+    return ok and found
+end
+
+local function GetParryRemote()
+    local ok, remote = pcall(function()
+        local remotes = ReplicatedStorage:FindFirstChild("Remotes")
+        local items = remotes and remotes:FindFirstChild("Items")
+        local dagger = items and items:FindFirstChild("Parrying Dagger")
+        return dagger and dagger:FindFirstChild("parry")
+    end)
+    return ok and remote or nil
 end
 
 local function tapMobileParryButton()
@@ -594,52 +624,55 @@ local function tapMobileParryButton()
     if not playerGui then return end
 
     local survivorMob = playerGui:FindFirstChild("Survivor-mob")
-    local parryBtn = survivorMob
-        and survivorMob:FindFirstChild("Controls")
-        and survivorMob.Controls:FindFirstChild("Gui-mob")
+    local controls = survivorMob and survivorMob:FindFirstChild("Controls")
+    local parryBtn = controls and (
+        controls:FindFirstChild("Gui-mob")
+        or controls:FindFirstChild("parry")
+        or controls:FindFirstChild("Parry")
+    )
 
-    if parryBtn and parryBtn.Visible then
-        if firesignal then
-            pcall(function()
-                firesignal(parryBtn.MouseButton1Down)
-                task.wait(0.01)
-                firesignal(parryBtn.MouseButton1Up)
-            end)
-        end
-    else
+    if parryBtn and parryBtn.Visible and parryBtn:IsA("GuiButton") and firesignal then
         pcall(function()
-            if mouse2click then
-                mouse2click()
-                return
-            end
-            if mouse2press and mouse2release then
-                mouse2press()
-                task.wait(0.01)
-                mouse2release()
-                return
-            end
-            if MouseButton2Click then
-                MouseButton2Click()
-                return
-            end
-            VirtualInputManager:SendMouseButtonEvent(0, 0, 1, true, game, 0)
+            firesignal(parryBtn.MouseButton1Down)
             task.wait(0.01)
-            VirtualInputManager:SendMouseButtonEvent(0, 0, 1, false, game, 0)
+            firesignal(parryBtn.MouseButton1Up)
+            firesignal(parryBtn.MouseButton1Click)
         end)
+        return
     end
+
+    pcall(function()
+        if mouse2click then
+            mouse2click()
+            return
+        end
+        if mouse2press and mouse2release then
+            mouse2press()
+            task.wait(0.01)
+            mouse2release()
+            return
+        end
+        VirtualInputManager:SendMouseButtonEvent(0, 0, 1, true, game, 0)
+        task.wait(0.01)
+        VirtualInputManager:SendMouseButtonEvent(0, 0, 1, false, game, 0)
+    end)
 end
 
 local function ExecuteParry()
     if States.ParryCooldown then return end
+    if GetRole(LocalPlayer) ~= "Survivor" then return end
+    if not HasParryingDagger() then return end
+
+    local now = os.clock()
+    if now - ParryLastTrigger < 0.2 then return end
+    ParryLastTrigger = now
+
     pcall(function()
-        local remotes = ReplicatedStorage:FindFirstChild("Remotes")
-        local items = remotes and remotes:FindFirstChild("Items")
-        local dagger = items and items:FindFirstChild("Parrying Dagger")
-        local parryRemote = dagger and dagger:FindFirstChild("parry")
+        local parryRemote = GetParryRemote()
         if parryRemote then
-            for i = 1, 10 do
-                parryRemote:FireServer()
-            end
+            parryRemote:FireServer()
+            task.wait(0.02)
+            parryRemote:FireServer()
         end
         task.spawn(tapMobileParryButton)
     end)
@@ -668,6 +701,66 @@ ListenToParryResult()
 
 local ESP_Running = true
 
+local function EvaluateParryTrack(kChar, track)
+    if not States.AutoParry or States.ParryCooldown then return end
+    if GetRole(LocalPlayer) ~= "Survivor" or not HasParryingDagger() then return end
+
+    local animId = track and track.Animation and track.Animation.AnimationId or ""
+    if next(VD_ATTACK_ANIMS) ~= nil and not VD_ATTACK_ANIMS[animId] then
+        return
+    end
+
+    local myChar = LocalPlayer.Character
+    if IsDowned(myChar) or not IsSafeToParry(myChar) then return end
+
+    local myHRP = myChar and myChar:FindFirstChild("HumanoidRootPart")
+    local kHRP = kChar and kChar:FindFirstChild("HumanoidRootPart")
+    if not myHRP or not kHRP then return end
+
+    local startDistance = (myHRP.Position - kHRP.Position).Magnitude
+
+    if States.AutoParryAggressive then
+        local aggressiveRadius = math.max(tonumber(States.ParryRange) or 8, 12)
+        local detectionRadius = aggressiveRadius + 5
+        if startDistance > detectionRadius then return end
+        if startDistance <= aggressiveRadius then
+            ExecuteParry()
+        else
+            local tracker
+            local startTime = os.clock()
+            tracker = RunService.Heartbeat:Connect(function()
+                if not ESP_Running
+                    or os.clock() - startTime >= 1.5
+                    or States.ParryCooldown
+                    or not myHRP.Parent
+                    or not kHRP.Parent
+                    or IsDowned(myChar)
+                then
+                    if tracker then tracker:Disconnect() end
+                    return
+                end
+                if (myHRP.Position - kHRP.Position).Magnitude <= aggressiveRadius then
+                    ExecuteParry()
+                    if tracker then tracker:Disconnect() end
+                end
+            end)
+        end
+    else
+        local range = tonumber(States.ParryRange) or 8
+        if startDistance > range then return end
+        local myPosFlat = Vector3.new(myHRP.Position.X, 0, myHRP.Position.Z)
+        local kPosFlat = Vector3.new(kHRP.Position.X, 0, kHRP.Position.Z)
+        local flatDelta = myPosFlat - kPosFlat
+        if flatDelta.Magnitude > 0 then
+            local kLookFlat = Vector3.new(kHRP.CFrame.LookVector.X, 0, kHRP.CFrame.LookVector.Z)
+            if kLookFlat.Magnitude > 0 and kLookFlat.Unit:Dot(flatDelta.Unit) < 0.55 then
+                return
+            end
+        end
+        ExecuteParry()
+    end
+end
+
 local function AttachParrySensor(kChar)
     if not kChar or ParryAttached[kChar] then return end
     ParryAttached[kChar] = true
@@ -690,57 +783,12 @@ local function AttachParrySensor(kChar)
         end
     end)
 
+    for _, track in ipairs(animator:GetPlayingAnimationTracks()) do
+        task.spawn(EvaluateParryTrack, kChar, track)
+    end
+
     animator.AnimationPlayed:Connect(function(track)
-        if not States.AutoParry or States.ParryCooldown then return end
-
-        local animId = track.Animation and track.Animation.AnimationId or ""
-        local attackName = VD_ATTACK_ANIMS[animId]
-        if not attackName then return end
-
-        local myChar = LocalPlayer.Character
-        if IsDowned(myChar) or not IsSafeToParry(myChar) then return end
-
-        local myHRP = myChar and myChar:FindFirstChild("HumanoidRootPart")
-        local kHRP = kChar:FindFirstChild("HumanoidRootPart")
-        if not myHRP or not kHRP then return end
-
-        local startDistance = (myHRP.Position - kHRP.Position).Magnitude
-
-        if States.AutoParryAggressive then
-            local aggressiveRadius = 12
-            local detectionRadius = (tonumber(States.ParryRange) or 8) + 5
-            if startDistance > detectionRadius then return end
-            if startDistance <= aggressiveRadius then
-                ExecuteParry()
-            else
-                local tracker
-                local startTime = os.clock()
-                tracker = RunService.Heartbeat:Connect(function()
-                    if not ESP_Running or os.clock() - startTime >= 1.5 or States.ParryCooldown or not myHRP or not kHRP or IsDowned(myChar) then
-                        if tracker then tracker:Disconnect() end
-                        return
-                    end
-                    if (myHRP.Position - kHRP.Position).Magnitude <= aggressiveRadius then
-                        ExecuteParry()
-                        if tracker then tracker:Disconnect() end
-                    end
-                end)
-            end
-        else
-            if startDistance > (tonumber(States.ParryRange) or 8) then return end
-            local myPosFlat = Vector3.new(myHRP.Position.X, 0, myHRP.Position.Z)
-            local kPosFlat = Vector3.new(kHRP.Position.X, 0, kHRP.Position.Z)
-            local flatDelta = myPosFlat - kPosFlat
-            if flatDelta.Magnitude > 0 then
-                local flatDirection = flatDelta.Unit
-                local kLookFlat = Vector3.new(kHRP.CFrame.LookVector.X, 0, kHRP.CFrame.LookVector.Z)
-                if kLookFlat.Magnitude > 0 then
-                    local isFacing = kLookFlat.Unit:Dot(flatDirection)
-                    if isFacing < 0.6 then return end
-                end
-            end
-            ExecuteParry()
-        end
+        EvaluateParryTrack(kChar, track)
     end)
 end
 
