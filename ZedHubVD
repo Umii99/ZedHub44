@@ -2,7 +2,7 @@
     ZedHub UI - Violence District
     Theme: Purple Dahlia Transparent (Glass) + Animated Rainbow Border
     Side Pop-up Dropdown (Click Outside to Close) + Floating Serif "Z" Minimize Button
-    Mobile Delta Ready + Integrated Lightweight ESP V2 Engine
+    Mobile Delta Ready + Accurate Lightweight ESP V2 Engine (Event-Driven)
 ]]
 
 local Players = game:GetService("Players")
@@ -151,22 +151,84 @@ local States = {
 }
 
 -- ============================================================
--- ESP V2 ENGINE (Lightweight Highlight + BillboardGui - Mobile Ready)
+-- ESP V2 ENGINE (Violence District Accurate + Purple Dahlia)
 -- ============================================================
 local ESP_Folder = Create("Folder", { Name = "ZedHub_ESP_Cache" }, ParentGui)
 local ESP_Colors = {
-    Survivor  = Color3.fromRGB(168, 85, 247),  -- Purple Dahlia Accent (terang)
-    Killer    = Color3.fromRGB(255, 0, 128),   -- Magenta Neon (tetap mencolok buat bahaya)
-    Spectator = Color3.fromRGB(216, 196, 232), -- Lilac Muted
-    Generator = Color3.fromRGB(0, 170, 255),
-    Hook      = Color3.fromRGB(255, 65, 65),
-    Gate      = Color3.fromRGB(255, 225, 0),
-    Window    = Color3.fromRGB(255, 255, 255),
-    Pallet    = Color3.fromRGB(255, 140, 0),
-    Zombie    = Color3.fromRGB(126, 34, 206),  -- Deep Purple
+    Survivor    = Color3.fromRGB(168, 85, 247),  -- Purple Dahlia Accent
+    Killer      = Color3.fromRGB(255, 0, 128),   -- Magenta Neon (mencolok)
+    Spectator   = Color3.fromRGB(216, 196, 232), -- Lilac Muted
+    Generator   = Color3.fromRGB(0, 170, 255),
+    Hook        = Color3.fromRGB(255, 65, 65),
+    Gate        = Color3.fromRGB(255, 225, 0),
+    Window      = Color3.fromRGB(255, 255, 255),
+    Palletwrong = Color3.fromRGB(255, 140, 0),
+    SCPZombie   = Color3.fromRGB(126, 34, 206),  -- Deep Purple
 }
+
 local ESP_Objects = {}
+local WorldReg = { Generator = {}, Hook = {}, Gate = {}, Window = {}, Palletwrong = {}, SCPZombie = {} }
 local ESP_Running = true
+
+local function ValidPart(p)
+    return p and p.Parent and p:IsA("BasePart")
+end
+
+local function FirstBasePart(inst)
+    if not inst or not inst.Parent then return nil end
+    if inst:IsA("BasePart") then return inst end
+    if inst:IsA("Model") then
+        if ValidPart(inst.PrimaryPart) then return inst.PrimaryPart end
+        return inst:FindFirstChildWhichIsA("BasePart", true)
+    end
+    return nil
+end
+
+local function GetRole(plr)
+    local tn = plr.Team and plr.Team.Name and plr.Team.Name:lower() or ""
+    if tn:find("killer") then return "Killer" end
+    if tn:find("spect") then return "Spectator" end
+    return "Survivor"
+end
+
+local function PickWorldPart(model, cat)
+    if not model or not model.Parent then return nil end
+    if cat == "Generator" then
+        local p = model:FindFirstChild("HitBox", true) or model:FindFirstChild("GeneratorPoint", true)
+        if ValidPart(p) then return p end
+    elseif cat == "Palletwrong" then
+        for _, name in ipairs({"HumanoidRootPart", "PrimaryPartPallet", "Primary1", "Primary2", "PalletPoint", "PalletPointSlide"}) do
+            local p = model:FindFirstChild(name, true)
+            if ValidPart(p) then return p end
+        end
+    elseif cat == "Window" then
+        local p = model:FindFirstChild("VaultPoint", true) or model:FindFirstChild("VaultTrigger", true)
+        if ValidPart(p) then return p end
+    elseif cat == "SCPZombie" then
+        local p = model:FindFirstChild("HumanoidRootPart", true) or model:FindFirstChild("UpperTorso", true) or model:FindFirstChild("Torso", true)
+        if ValidPart(p) then return p end
+    end
+    return FirstBasePart(model)
+end
+
+local function GetGeneratorLabel(model)
+    local pct = tonumber(model:GetAttribute("RepairProgress")) or 0
+    if pct >= 0 and pct <= 1.001 then pct = pct * 100 end
+    pct = math.clamp(pct, 0, 100)
+
+    local repairers = tonumber(model:GetAttribute("PlayersRepairingCount")) or 0
+    local paused = model:GetAttribute("ProgressPaused") == true
+    local kickcount = tonumber(model:GetAttribute("kickcount")) or 0
+    local abyss50 = model:GetAttribute("Abyss50Triggered") == true
+
+    local parts = { "Gen " .. tostring(math.floor(pct + 0.5)) .. "%" }
+    if repairers > 0 then table.insert(parts, "(" .. repairers .. "p)") end
+    if paused then table.insert(parts, "Pause") end
+    if abyss50 then table.insert(parts, "Warn") end
+    if kickcount > 0 then table.insert(parts, "K:" .. kickcount) end
+
+    return table.concat(parts, " "), Color3.fromHSV(math.clamp((pct / 100) * 0.33, 0, 0.33), 1, 1)
+end
 
 local function ClearESP(inst)
     local data = ESP_Objects[inst]
@@ -178,13 +240,11 @@ local function ClearESP(inst)
 end
 
 local function ClearAllESP()
-    for inst in pairs(ESP_Objects) do
-        ClearESP(inst)
-    end
+    for inst in pairs(ESP_Objects) do ClearESP(inst) end
     if ESP_Folder then ESP_Folder:ClearAllChildren() end
 end
 
-local function ApplyESP(adornee, color, labelText, showTag, showDist)
+local function ApplyESP(adornee, tagPart, color, labelText, showTag, showDist, isPlayer)
     if not adornee or not adornee.Parent then return end
     local data = ESP_Objects[adornee]
     if not data then
@@ -193,50 +253,45 @@ local function ApplyESP(adornee, color, labelText, showTag, showDist)
     end
 
     if not data.Highlight or not data.Highlight.Parent then
-        local hl = Create("Highlight", {
+        data.Highlight = Create("Highlight", {
             Name = "ZedHL",
             DepthMode = Enum.HighlightDepthMode.AlwaysOnTop,
-            FillTransparency = 0.78,
-            OutlineTransparency = 0.2,
         }, ESP_Folder)
-        data.Highlight = hl
     end
     data.Highlight.Adornee = adornee
     data.Highlight.FillColor = color
     data.Highlight.OutlineColor = color
+    data.Highlight.FillTransparency = isPlayer and 0.85 or 0.92
+    data.Highlight.OutlineTransparency = isPlayer and 0.1 or 0.4
 
-    if showTag or showDist then
-        local part = adornee:IsA("BasePart") and adornee or adornee:FindFirstChild("HumanoidRootPart") or adornee:FindFirstChildWhichIsA("BasePart")
-        if part then
-            if not data.Billboard or not data.Billboard.Parent then
-                local bb = Create("BillboardGui", {
-                    Name = "ZedTag",
-                    AlwaysOnTop = true,
-                    Size = UDim2.fromOffset(140, 24),
-                    StudsOffset = Vector3.new(0, 2.5, 0),
-                }, ESP_Folder)
-                Create("TextLabel", {
-                    Name = "Label",
-                    Size = UDim2.fromScale(1, 1),
-                    BackgroundTransparency = 1,
-                    Font = Enum.Font.GothamBold,
-                    TextSize = 11,
-                    TextStrokeTransparency = 0.35,
-                }, bb)
-                data.Billboard = bb
-            end
-            data.Billboard.Adornee = part
-            local myChar = LocalPlayer.Character
-            local myRoot = myChar and myChar:FindFirstChild("HumanoidRootPart")
-            local distStr = ""
-            if showDist and myRoot then
-                distStr = " [" .. math.floor((myRoot.Position - part.Position).Magnitude) .. "m]"
-            end
-            local lbl = data.Billboard:FindFirstChild("Label")
-            if lbl then
-                lbl.TextColor3 = color
-                lbl.Text = (showTag and labelText or "") .. distStr
-            end
+    if (showTag or showDist) and ValidPart(tagPart) then
+        if not data.Billboard or not data.Billboard.Parent then
+            local bb = Create("BillboardGui", {
+                Name = "ZedTag",
+                AlwaysOnTop = true,
+                LightInfluence = 0,
+                MaxDistance = 0,
+                Size = UDim2.fromOffset(200, 22),
+                StudsOffset = Vector3.new(0, 2.65, 0),
+            }, ESP_Folder)
+            Create("TextLabel", {
+                Name = "Label",
+                Size = UDim2.fromScale(1, 1),
+                BackgroundTransparency = 1,
+                Font = Enum.Font.GothamBold,
+                TextSize = 11,
+                TextStrokeTransparency = 0.45,
+                TextStrokeColor3 = Color3.new(0, 0, 0),
+            }, bb)
+            data.Billboard = bb
+        end
+        data.Billboard.Adornee = tagPart
+        local myRoot = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
+        local distStr = (showDist and myRoot) and (" [" .. math.floor((myRoot.Position - tagPart.Position).Magnitude) .. "m]") or ""
+        local lbl = data.Billboard:FindFirstChild("Label")
+        if lbl then
+            lbl.TextColor3 = color
+            lbl.Text = (showTag and labelText or "") .. distStr
         end
     elseif data.Billboard then
         data.Billboard:Destroy()
@@ -244,23 +299,32 @@ local function ApplyESP(adornee, color, labelText, showTag, showDist)
     end
 end
 
-local function DetectPlayerRole(plr)
-    if plr.Team then
-        local tn = plr.Team.Name:lower()
-        if tn:find("killer") or tn:find("murder") or tn:find("slasher") then
-            return "Killer"
-        elseif tn:find("spec") or tn:find("lobby") then
-            return "Spectator"
-        elseif tn:find("surv") then
-            return "Survivor"
+local ValidCats = { Generator = true, Hook = true, Gate = true, Window = true, Palletwrong = true }
+local function RegisterWorldObj(obj)
+    if not obj or not obj:IsA("Model") then return end
+    local cat = ValidCats[obj.Name] and obj.Name or nil
+    if not cat then
+        local lower = obj.Name:lower()
+        if lower:find("scp") or lower:find("zombie") then cat = "SCPZombie" end
+    end
+    if cat and not WorldReg[cat][obj] then
+        local part = PickWorldPart(obj, cat)
+        if ValidPart(part) then
+            WorldReg[cat][obj] = part
         end
     end
-    local char = plr.Character
-    if char and (char:FindFirstChild("Weapon") or char:FindFirstChild("Knife")) then
-        return "Killer"
-    end
-    return "Survivor"
 end
+
+for _, obj in ipairs(workspace:GetDescendants()) do RegisterWorldObj(obj) end
+local DescAddedConn = workspace.DescendantAdded:Connect(RegisterWorldObj)
+local DescRemovedConn = workspace.DescendantRemoving:Connect(function(obj)
+    for _, tbl in pairs(WorldReg) do
+        if tbl[obj] then
+            ClearESP(obj)
+            tbl[obj] = nil
+        end
+    end
+end)
 
 -- ============================================================
 -- ROOT SCREEN GUI
@@ -583,6 +647,8 @@ end)
 CloseBtn.MouseButton1Click:Connect(function()
     ESP_Running = false
     if RenderConn then RenderConn:Disconnect() end
+    if DescAddedConn then DescAddedConn:Disconnect() end
+    if DescRemovedConn then DescRemovedConn:Disconnect() end
     ClearAllESP()
     if ESP_Folder then ESP_Folder:Destroy() end
     ScreenGui:Destroy()
@@ -1125,62 +1191,65 @@ AddButton(MiscSec, "Copy Avatar", "Copy", false, function() end)
 SelectInfo()
 
 -- ============================================================
--- ESP V2 BACKGROUND LOOP (0.25s interval - anti lag di HP)
+-- ESP V2 BACKGROUND LOOP (0.25s interval - Event-Driven Registry)
 -- ============================================================
 task.spawn(function()
     while ESP_Running and ScreenGui.Parent do
         local active = {}
 
+        -- 1. Player ESP (Purple Dahlia + Role Team)
         if States.ESP_Survivor or States.ESP_Killer or States.ESP_Spectator then
             for _, plr in ipairs(Players:GetPlayers()) do
                 if plr ~= LocalPlayer and plr.Character then
-                    local role = DetectPlayerRole(plr)
+                    local role = GetRole(plr)
                     local enabled = (role == "Survivor" and States.ESP_Survivor)
                         or (role == "Killer" and States.ESP_Killer)
                         or (role == "Spectator" and States.ESP_Spectator)
                     if enabled then
+                        local head = plr.Character:FindFirstChild("Head") or plr.Character:FindFirstChild("HumanoidRootPart")
                         active[plr.Character] = true
-                        ApplyESP(plr.Character, ESP_Colors[role], plr.Name .. " (" .. role .. ")", States.ESP_Nametags, States.ESP_Distance)
+                        ApplyESP(plr.Character, head, ESP_Colors[role], plr.Name .. " (" .. role .. ")", States.ESP_Nametags, States.ESP_Distance, true)
                     end
                 end
             end
         end
 
-        local worldActive = States.ESP_Generator or States.ESP_Hook or States.ESP_Gate or States.ESP_Window or States.ESP_Pallet or States.ESP_Zombie
-        if worldActive then
-            for _, obj in ipairs(workspace:GetDescendants()) do
-                if obj:IsA("Model") or obj:IsA("BasePart") then
-                    local n = obj.Name:lower()
-                    local cat, col
-                    if States.ESP_Generator and n:find("generator") then
-                        cat, col = "Generator", ESP_Colors.Generator
-                    elseif States.ESP_Hook and n:find("hook") then
-                        cat, col = "Hook", ESP_Colors.Hook
-                    elseif States.ESP_Gate and n:find("gate") then
-                        cat, col = "Gate", ESP_Colors.Gate
-                    elseif States.ESP_Window and n:find("window") then
-                        cat, col = "Window", ESP_Colors.Window
-                    elseif States.ESP_Pallet and n:find("pallet") then
-                        cat, col = "Pallet", ESP_Colors.Pallet
-                    elseif States.ESP_Zombie and (n:find("zombie") or n:find("scp")) then
-                        cat, col = "Zombie", ESP_Colors.Zombie
-                    end
-                    if cat then
-                        active[obj] = true
-                        ApplyESP(obj, col, cat, States.ESP_Nametags, States.ESP_Distance)
+        -- 2. World ESP (Pakai Registry Ringan)
+        local catMap = {
+            Generator   = States.ESP_Generator,
+            Hook        = States.ESP_Hook,
+            Gate        = States.ESP_Gate,
+            Window      = States.ESP_Window,
+            Palletwrong = States.ESP_Pallet,
+            SCPZombie   = States.ESP_Zombie,
+        }
+        for cat, isOn in pairs(catMap) do
+            if isOn then
+                for model, part in pairs(WorldReg[cat]) do
+                    if model and model.Parent and ValidPart(part) then
+                        local txt, col = cat, ESP_Colors[cat]
+                        if cat == "Generator" then
+                            txt, col = GetGeneratorLabel(model)
+                        elseif cat == "Palletwrong" then
+                            txt = "Pallet"
+                        end
+                        active[model] = true
+                        ApplyESP(model, part, col, txt, States.ESP_Nametags, States.ESP_Distance, false)
+                    else
+                        WorldReg[cat][model] = nil
                     end
                 end
             end
         end
 
         for inst in pairs(ESP_Objects) do
-            if not active[inst] then
-                ClearESP(inst)
-            end
+            if not active[inst] then ClearESP(inst) end
         end
 
         task.wait(0.25)
     end
+    if DescAddedConn then DescAddedConn:Disconnect() end
+    if DescRemovedConn then DescRemovedConn:Disconnect() end
     ClearAllESP()
 end)
 
