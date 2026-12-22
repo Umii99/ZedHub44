@@ -2,7 +2,7 @@
     ZedHub UI - Violence District
     Theme: Purple Dahlia Transparent (Glass) + Animated Rainbow Border
     Side Pop-up Dropdown (Click Outside to Close) + Floating Serif "Z" Minimize Button
-    Mobile Delta Ready + Accurate Lightweight ESP V2 Engine (Event-Driven)
+    Mobile Delta Ready + Accurate Event-Driven ESP V2 + Cached Survivor Item Icons
 ]]
 
 local Players = game:GetService("Players")
@@ -151,7 +151,7 @@ local States = {
 }
 
 -- ============================================================
--- ESP V2 ENGINE (Violence District Accurate + Purple Dahlia)
+-- ESP V2 ENGINE (Violence District Accurate + Purple Dahlia + Item Icons)
 -- ============================================================
 local ESP_Folder = Create("Folder", { Name = "ZedHub_ESP_Cache" }, ParentGui)
 local ESP_Colors = {
@@ -167,6 +167,8 @@ local ESP_Colors = {
 }
 
 local ESP_Objects = {}
+local ItemDisplayNames = {} -- Opsional: isi ["NamaItem"] = true jika ingin filter ketat
+local ItemImageCache = {}
 local WorldReg = { Generator = {}, Hook = {}, Gate = {}, Window = {}, Palletwrong = {}, SCPZombie = {} }
 local ESP_Running = true
 
@@ -189,6 +191,45 @@ local function GetRole(plr)
     if tn:find("killer") then return "Killer" end
     if tn:find("spect") then return "Spectator" end
     return "Survivor"
+end
+
+local function GetSurvivorItem(plr)
+    local char = plr.Character
+    if not char then return nil end
+    local itemsFolder = ReplicatedStorage:FindFirstChild("Items")
+    if not itemsFolder then return nil end
+    local hasFilter = next(ItemDisplayNames) ~= nil
+    for _, obj in ipairs(char:GetDescendants()) do
+        if obj:IsA("Tool") or obj:IsA("Accessory") or obj:IsA("Model") then
+            if (not hasFilter or ItemDisplayNames[obj.Name]) and itemsFolder:FindFirstChild(obj.Name) then
+                return obj.Name
+            end
+        end
+    end
+    return nil
+end
+
+local function GetItemImageId(itemName)
+    if not itemName then return nil end
+    if ItemImageCache[itemName] ~= nil then
+        return ItemImageCache[itemName] or nil
+    end
+
+    local itemsFolder = ReplicatedStorage:FindFirstChild("Items")
+    local itemObj = itemsFolder and itemsFolder:FindFirstChild(itemName)
+    local texId = nil
+
+    if itemObj then
+        if itemObj:IsA("Decal") or itemObj:IsA("Texture") then
+            texId = itemObj.Texture
+        else
+            local tex = itemObj:FindFirstChildWhichIsA("Decal", true) or itemObj:FindFirstChildWhichIsA("Texture", true)
+            if tex then texId = tex.Texture end
+        end
+    end
+
+    ItemImageCache[itemName] = texId or false
+    return texId
 end
 
 local function PickWorldPart(model, cat)
@@ -235,6 +276,7 @@ local function ClearESP(inst)
     if data then
         if data.Highlight then data.Highlight:Destroy() end
         if data.Billboard then data.Billboard:Destroy() end
+        if data.ItemIcon then data.ItemIcon:Destroy() end
         ESP_Objects[inst] = nil
     end
 end
@@ -244,7 +286,7 @@ local function ClearAllESP()
     if ESP_Folder then ESP_Folder:ClearAllChildren() end
 end
 
-local function ApplyESP(adornee, tagPart, color, labelText, showTag, showDist, isPlayer)
+local function ApplyESP(adornee, tagPart, color, labelText, showTag, showDist, isPlayer, plrObj)
     if not adornee or not adornee.Parent then return end
     local data = ESP_Objects[adornee]
     if not data then
@@ -252,6 +294,7 @@ local function ApplyESP(adornee, tagPart, color, labelText, showTag, showDist, i
         ESP_Objects[adornee] = data
     end
 
+    -- 1. Highlight
     if not data.Highlight or not data.Highlight.Parent then
         data.Highlight = Create("Highlight", {
             Name = "ZedHL",
@@ -264,6 +307,7 @@ local function ApplyESP(adornee, tagPart, color, labelText, showTag, showDist, i
     data.Highlight.FillTransparency = isPlayer and 0.85 or 0.92
     data.Highlight.OutlineTransparency = isPlayer and 0.1 or 0.4
 
+    -- 2. Nametag & Distance
     if (showTag or showDist) and ValidPart(tagPart) then
         if not data.Billboard or not data.Billboard.Parent then
             local bb = Create("BillboardGui", {
@@ -296,6 +340,40 @@ local function ApplyESP(adornee, tagPart, color, labelText, showTag, showDist, i
     elseif data.Billboard then
         data.Billboard:Destroy()
         data.Billboard = nil
+    end
+
+    -- 3. Survivor Item Icon (Cached)
+    if isPlayer and plrObj and States.ESP_Items and GetRole(plrObj) == "Survivor" then
+        local torso = adornee:FindFirstChild("HumanoidRootPart") or adornee:FindFirstChild("UpperTorso") or adornee:FindFirstChild("Torso")
+        local itemName = GetSurvivorItem(plrObj)
+        local imageId = GetItemImageId(itemName)
+        if ValidPart(torso) and imageId then
+            if not data.ItemIcon or not data.ItemIcon.Parent then
+                local icon = Create("BillboardGui", {
+                    Name = "ZedItem",
+                    AlwaysOnTop = true,
+                    LightInfluence = 0,
+                    MaxDistance = 0,
+                    Size = UDim2.fromOffset(22, 22),
+                    StudsOffset = Vector3.new(0, 0, -1.6),
+                }, ESP_Folder)
+                Create("ImageLabel", {
+                    Name = "Img",
+                    Size = UDim2.fromScale(1, 1),
+                    BackgroundTransparency = 1,
+                }, icon)
+                data.ItemIcon = icon
+            end
+            data.ItemIcon.Adornee = torso
+            local img = data.ItemIcon:FindFirstChild("Img")
+            if img then img.Image = imageId end
+        elseif data.ItemIcon then
+            data.ItemIcon:Destroy()
+            data.ItemIcon = nil
+        end
+    elseif data.ItemIcon then
+        data.ItemIcon:Destroy()
+        data.ItemIcon = nil
     end
 end
 
@@ -1009,7 +1087,7 @@ Create("TextLabel", {
     Size = UDim2.new(1, -24, 0, 18),
     Position = UDim2.fromOffset(14, 38),
     BackgroundTransparency = 1,
-    Text = "Violence District UI + ESP V2 aktif. Fitur lain siap disambungkan.",
+    Text = "Violence District UI + ESP V2 + Item Icons aktif.",
     TextColor3 = Theme.TextMuted,
     TextSize = 11,
     Font = Enum.Font.Gotham,
@@ -1197,7 +1275,7 @@ task.spawn(function()
     while ESP_Running and ScreenGui.Parent do
         local active = {}
 
-        -- 1. Player ESP (Purple Dahlia + Role Team)
+        -- 1. Player ESP (Purple Dahlia + Role Team + Item Icons)
         if States.ESP_Survivor or States.ESP_Killer or States.ESP_Spectator then
             for _, plr in ipairs(Players:GetPlayers()) do
                 if plr ~= LocalPlayer and plr.Character then
@@ -1208,7 +1286,7 @@ task.spawn(function()
                     if enabled then
                         local head = plr.Character:FindFirstChild("Head") or plr.Character:FindFirstChild("HumanoidRootPart")
                         active[plr.Character] = true
-                        ApplyESP(plr.Character, head, ESP_Colors[role], plr.Name .. " (" .. role .. ")", States.ESP_Nametags, States.ESP_Distance, true)
+                        ApplyESP(plr.Character, head, ESP_Colors[role], plr.Name .. " (" .. role .. ")", States.ESP_Nametags, States.ESP_Distance, true, plr)
                     end
                 end
             end
@@ -1234,7 +1312,7 @@ task.spawn(function()
                             txt = "Pallet"
                         end
                         active[model] = true
-                        ApplyESP(model, part, col, txt, States.ESP_Nametags, States.ESP_Distance, false)
+                        ApplyESP(model, part, col, txt, States.ESP_Nametags, States.ESP_Distance, false, nil)
                     else
                         WorldReg[cat][model] = nil
                     end
