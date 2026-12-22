@@ -155,15 +155,15 @@ local States = {
 -- ============================================================
 local ESP_Folder = Create("Folder", { Name = "ZedHub_ESP_Cache" }, ParentGui)
 local ESP_Colors = {
-    Survivor  = Color3.fromRGB(0, 255, 120),
-    Killer    = Color3.fromRGB(255, 55, 75),
-    Spectator = Color3.fromRGB(220, 220, 220),
+    Survivor  = Color3.fromRGB(168, 85, 247),  -- Purple Dahlia Accent (terang)
+    Killer    = Color3.fromRGB(255, 0, 128),   -- Magenta Neon (tetap mencolok buat bahaya)
+    Spectator = Color3.fromRGB(216, 196, 232), -- Lilac Muted
     Generator = Color3.fromRGB(0, 170, 255),
     Hook      = Color3.fromRGB(255, 65, 65),
     Gate      = Color3.fromRGB(255, 225, 0),
     Window    = Color3.fromRGB(255, 255, 255),
     Pallet    = Color3.fromRGB(255, 140, 0),
-    Zombie    = Color3.fromRGB(168, 85, 247),
+    Zombie    = Color3.fromRGB(126, 34, 206),  -- Deep Purple
 }
 local ESP_Objects = {}
 local ESP_Running = true
