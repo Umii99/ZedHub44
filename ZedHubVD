@@ -10,9 +10,13 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
+local Lighting = game:GetService("Lighting")
+local VirtualUser = game:GetService("VirtualUser")
 local Stats = game:GetService("Stats")
+local Workspace = game:GetService("Workspace")
 
 local LocalPlayer = Players.LocalPlayer
+local Camera = Workspace.CurrentCamera
 local ParentGui = (gethui and gethui()) or game:GetService("CoreGui") or LocalPlayer:WaitForChild("PlayerGui")
 
 if ParentGui:FindFirstChild("ZedHubUI") then
@@ -102,7 +106,7 @@ local function MakeDraggable(handle, target)
 end
 
 -- ============================================================
--- VIOLENCE DISTRICT STATES (Siap diisi logika Remote / ESP)
+-- VIOLENCE DISTRICT STATES
 -- ============================================================
 local States = {
     -- Survivor & Auto Farm
@@ -134,6 +138,8 @@ local States = {
     NoClip           = false,
     AntiAFK          = true,
     InfiniteStamina  = false,
+    FpsBooster       = false,
+    BlackScreen      = false,
 }
 
 local TargetList = {
@@ -154,6 +160,24 @@ local TeleportList = {
 
 local SelectedTeleport = "Lobby / Safe Zone"
 
+-- Backup Lighting awal untuk Fullbright
+local OrigLighting = {
+    Brightness = Lighting.Brightness,
+    ClockTime = Lighting.ClockTime,
+    FogEnd = Lighting.FogEnd,
+    GlobalShadows = Lighting.GlobalShadows,
+    Ambient = Lighting.Ambient,
+}
+
+-- ============================================================
+-- CLEANUP TRACKING (Supaya tidak bocor saat UI ditutup)
+-- ============================================================
+local Connections = {}
+local function TrackConn(conn)
+    table.insert(Connections, conn)
+    return conn
+end
+
 -- ============================================================
 -- ROOT SCREEN GUI
 -- ============================================================
@@ -162,6 +186,15 @@ local ScreenGui = Create("ScreenGui", {
     ResetOnSpawn = false,
     ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
 }, ParentGui)
+
+-- Black Screen Overlay (CPU Saver)
+local BlackOverlay = Create("Frame", {
+    Name = "BlackScreenOverlay",
+    Size = UDim2.fromScale(1, 1),
+    BackgroundColor3 = Color3.new(0, 0, 0),
+    Visible = false,
+    ZIndex = 1,
+}, ScreenGui)
 
 -- ============================================================
 -- FLOATING MINIMIZE BUTTON
@@ -251,6 +284,7 @@ local MainFrame = Create("Frame", {
     BackgroundColor3 = Theme.BgMain,
     BackgroundTransparency = 0.18,
     ClipsDescendants = true,
+    ZIndex = 10,
 }, ScreenGui)
 Corner(MainFrame, 12)
 AddRainbowBorder(MainFrame, 2)
@@ -471,8 +505,232 @@ MiniBtn.MouseButton1Click:Connect(function()
     MainFrame.Visible = true
 end)
 
+-- ============================================================
+-- HELPER ESP & LOGIKA VIOLENCE DISTRICT
+-- ============================================================
+local EspFolder = Create("Folder", { Name = "ZedHubESP" }, ScreenGui)
+
+local function ClearAllESP()
+    for _, v in ipairs(EspFolder:GetChildren()) do
+        v:Destroy()
+    end
+    for _, p in ipairs(Players:GetPlayers()) do
+        if p.Character and p.Character:FindFirstChild("ZedHighlight") then
+            p.Character.ZedHighlight:Destroy()
+        end
+    end
+    for _, obj in ipairs(Workspace:GetDescendants()) do
+        if obj.Name == "ZedHighlight" then
+            obj:Destroy()
+        end
+    end
+end
+
+local function ApplyHighlight(target, color)
+    if not target or not target.Parent then return end
+    local hl = target:FindFirstChild("ZedHighlight")
+    if not hl then
+        hl = Instance.new("Highlight")
+        hl.Name = "ZedHighlight"
+        hl.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+        hl.FillTransparency = 0.55
+        hl.OutlineTransparency = 0
+        hl.Parent = target
+    end
+    hl.FillColor = color
+    hl.OutlineColor = color
+end
+
+local function RemoveHighlight(target)
+    if target and target:FindFirstChild("ZedHighlight") then
+        target.ZedHighlight:Destroy()
+    end
+end
+
+local function GetNearestPartByName(keywords)
+    local char = LocalPlayer.Character
+    local hrp = char and char:FindFirstChild("HumanoidRootPart")
+    if not hrp then return nil end
+    local closest, bestDist = nil, math.huge
+    for _, obj in ipairs(Workspace:GetDescendants()) do
+        local name = obj.Name:lower()
+        local matched = false
+        for _, kw in ipairs(keywords) do
+            if name:find(kw, 1, true) then
+                matched = true
+                break
+            end
+        end
+        if matched then
+            local part = obj:IsA("BasePart") and obj or (obj:IsA("Model") and (obj.PrimaryPart or obj:FindFirstChildWhichIsA("BasePart")))
+            if part then
+                local dist = (hrp.Position - part.Position).Magnitude
+                if dist < bestDist then
+                    bestDist = dist
+                    closest = part
+                end
+            end
+        end
+    end
+    return closest
+end
+
+local function IsKiller(player)
+    if not player then return false end
+    if player.Team and player.Team.Name:lower():find("killer") then return true end
+    local char = player.Character
+    if char and (char:GetAttribute("IsKiller") or char:FindFirstChild("Weapon") or char:FindFirstChild("Knife")) then
+        return true
+    end
+    return false
+end
+
+local function SetFullbright(state)
+    if state then
+        Lighting.Brightness = 2
+        Lighting.ClockTime = 14
+        Lighting.FogEnd = 100000
+        Lighting.GlobalShadows = false
+        Lighting.Ambient = Color3.fromRGB(255, 255, 255)
+    else
+        Lighting.Brightness = OrigLighting.Brightness
+        Lighting.ClockTime = OrigLighting.ClockTime
+        Lighting.FogEnd = OrigLighting.FogEnd
+        Lighting.GlobalShadows = OrigLighting.GlobalShadows
+        Lighting.Ambient = OrigLighting.Ambient
+    end
+end
+
+local function TeleportToCFrame(cf)
+    local char = LocalPlayer.Character
+    local hrp = char and char:FindFirstChild("HumanoidRootPart")
+    if hrp and cf then
+        hrp.CFrame = cf + Vector3.new(0, 3, 0)
+    end
+end
+
 CloseBtn.MouseButton1Click:Connect(function()
+    SetFullbright(false)
+    ClearAllESP()
+    for _, c in ipairs(Connections) do
+        pcall(function() c:Disconnect() end)
+    end
     ScreenGui:Destroy()
+end)
+
+-- Anti-AFK
+TrackConn(LocalPlayer.Idled:Connect(function()
+    if States.AntiAFK then
+        pcall(function()
+            VirtualUser:CaptureController()
+            VirtualUser:ClickButton2(Vector2.new())
+        end)
+    end
+end))
+
+-- Loop NoClip & Infinite Stamina / WalkSpeed
+TrackConn(RunService.Stepped:Connect(function()
+    local char = LocalPlayer.Character
+    if not char then return end
+
+    if States.NoClip then
+        for _, part in ipairs(char:GetDescendants()) do
+            if part:IsA("BasePart") then
+                part.CanCollide = false
+            end
+        end
+    end
+
+    local hum = char:FindFirstChildOfClass("Humanoid")
+    if hum then
+        if States.WalkSpeed ~= 16 then
+            hum.WalkSpeed = States.WalkSpeed
+        end
+        if States.JumpPower ~= 50 then
+            hum.UseJumpPower = true
+            hum.JumpPower = States.JumpPower
+        end
+    end
+
+    if States.InfiniteStamina then
+        local stamina = char:FindFirstChild("Stamina") or LocalPlayer:FindFirstChild("Stamina")
+        if stamina and (stamina:IsA("NumberValue") or stamina:IsA("IntValue")) then
+            stamina.Value = 100
+        end
+    end
+end))
+
+-- Loop ESP & Auto Features (ringan: 0.35s interval untuk Delta Mobile)
+task.spawn(function()
+    while ScreenGui and ScreenGui.Parent do
+        -- ESP Players
+        for _, p in ipairs(Players:GetPlayers()) do
+            if p ~= LocalPlayer and p.Character then
+                local killer = IsKiller(p)
+                if killer and States.EspKiller then
+                    ApplyHighlight(p.Character, Color3.fromRGB(255, 65, 65))
+                elseif (not killer) and States.EspSurvivor then
+                    ApplyHighlight(p.Character, Color3.fromRGB(52, 211, 153))
+                else
+                    RemoveHighlight(p.Character)
+                end
+            end
+        end
+
+        -- ESP Objects (Generators, Exit Gates, Pallets)
+        if States.EspGenerator or States.EspExitGate or States.EspPallet then
+            for _, obj in ipairs(Workspace:GetDescendants()) do
+                if obj:IsA("Model") or obj:IsA("BasePart") then
+                    local lname = obj.Name:lower()
+                    if States.EspGenerator and (lname:find("generator") or lname == "gen") then
+                        ApplyHighlight(obj, Color3.fromRGB(250, 204, 21))
+                    elseif States.EspExitGate and (lname:find("exit") or lname:find("gate")) then
+                        ApplyHighlight(obj, Color3.fromRGB(56, 189, 248))
+                    elseif States.EspPallet and lname:find("pallet") then
+                        ApplyHighlight(obj, Color3.fromRGB(192, 132, 252))
+                    end
+                end
+            end
+        end
+
+        -- Auto Skillcheck (deteksi GUI SkillCheck umum)
+        if States.AutoSkillCheck then
+            local pgui = LocalPlayer:FindFirstChild("PlayerGui")
+            if pgui then
+                for _, gui in ipairs(pgui:GetDescendants()) do
+                    if gui.Name:lower():find("skillcheck") and gui.Visible then
+                        pcall(function()
+                            VirtualUser:CaptureController()
+                            VirtualUser:SetKeyDown("space")
+                            task.wait(0.05)
+                            VirtualUser:SetKeyUp("space")
+                        end)
+                    end
+                end
+            end
+        end
+
+        -- Auto Attack / Kill Aura (Killer)
+        if States.AutoAttack or States.KillAura then
+            local char = LocalPlayer.Character
+            local hrp = char and char:FindFirstChild("HumanoidRootPart")
+            if hrp then
+                for _, p in ipairs(Players:GetPlayers()) do
+                    if p ~= LocalPlayer and not IsKiller(p) and p.Character then
+                        local tHrp = p.Character:FindFirstChild("HumanoidRootPart")
+                        if tHrp and (hrp.Position - tHrp.Position).Magnitude <= States.AttackRange then
+                            local tool = char:FindFirstChildWhichIsA("Tool")
+                            if tool then
+                                tool:Activate()
+                            end
+                        end
+                    end
+                end
+            end
+        end
+
+        task.wait(0.35)
+    end
 end)
 
 -- Sistem Tab
@@ -834,7 +1092,7 @@ Create("TextLabel", {
     Size = UDim2.new(1, -24, 0, 18),
     Position = UDim2.fromOffset(14, 38),
     BackgroundTransparency = 1,
-    Text = "Violence District UI ready — connect remotes in Survivor & Killer.",
+    Text = "Violence District Mobile Delta Edition — Active & Ready.",
     TextColor3 = Theme.TextMuted,
     TextSize = 11,
     Font = Enum.Font.Gotham,
@@ -932,21 +1190,39 @@ end)
 local EspSec = CreateAccordion(VisualsPage, "ESP & Highlights", true)
 AddToggle(EspSec, "ESP Survivors", false, function(state)
     States.EspSurvivor = state
+    if not state then
+        for _, p in ipairs(Players:GetPlayers()) do
+            if p ~= LocalPlayer and not IsKiller(p) and p.Character then
+                RemoveHighlight(p.Character)
+            end
+        end
+    end
 end)
 AddToggle(EspSec, "ESP Killer", false, function(state)
     States.EspKiller = state
+    if not state then
+        for _, p in ipairs(Players:GetPlayers()) do
+            if p ~= LocalPlayer and IsKiller(p) and p.Character then
+                RemoveHighlight(p.Character)
+            end
+        end
+    end
 end)
 AddToggle(EspSec, "ESP Generators", false, function(state)
     States.EspGenerator = state
+    if not state then ClearAllESP() end
 end)
 AddToggle(EspSec, "ESP Exit Gates", false, function(state)
     States.EspExitGate = state
+    if not state then ClearAllESP() end
 end)
 AddToggle(EspSec, "ESP Pallets / Windows", false, function(state)
     States.EspPallet = state
+    if not state then ClearAllESP() end
 end)
 AddToggle(EspSec, "Fullbright (No Fog)", false, function(state)
     States.Fullbright = state
+    SetFullbright(state)
 end)
 
 -- 5. TELEPORT
@@ -955,10 +1231,25 @@ AddDropdown(TpSec, "Select Location", TeleportList, "Lobby / Safe Zone", functio
     SelectedTeleport = opt
 end, false)
 AddButton(TpSec, "Teleport to Selected", "Teleport", true, function()
-    -- Isi logika CFrame teleport sesuai SelectedTeleport
+    local target = nil
+    if SelectedTeleport == "Nearest Generator" then
+        target = GetNearestPartByName({"generator", "gen"})
+    elseif SelectedTeleport == "Exit Gate" then
+        target = GetNearestPartByName({"exit", "gate"})
+    elseif SelectedTeleport == "Killer Spawn" then
+        target = GetNearestPartByName({"killerspawn", "killer_spawn"})
+    elseif SelectedTeleport == "Survivor Spawn" then
+        target = GetNearestPartByName({"survivorspawn", "spawnlocation"})
+    else
+        target = GetNearestPartByName({"lobby", "safezone", "spawn"})
+    end
+    if target then
+        TeleportToCFrame(target.CFrame)
+    end
 end)
 AddButton(TpSec, "Teleport to Safe Zone", "Safe Zone", false, function()
-    -- Isi CFrame Safe Zone
+    local safe = GetNearestPartByName({"lobby", "safezone", "spawn"})
+    if safe then TeleportToCFrame(safe.CFrame) end
 end)
 
 -- 6. SETTINGS
@@ -989,13 +1280,32 @@ AddToggle(CharSec, "Anti-AFK Idle Protection", true, function(state)
 end)
 
 local PerfSec = CreateAccordion(SettingsPage, "Performance & Display", false)
-AddToggle(PerfSec, "FPS Optimization Booster", false)
-AddToggle(PerfSec, "Black Screen (CPU Saver)", false)
+AddToggle(PerfSec, "FPS Optimization Booster", false, function(state)
+    States.FpsBooster = state
+    if state then
+        pcall(function()
+            Lighting.GlobalShadows = false
+            for _, v in ipairs(Workspace:GetDescendants()) do
+                if v:IsA("ParticleEmitter") or v:IsA("Trail") or v:IsA("Smoke") or v:IsA("Fire") then
+                    v.Enabled = false
+                end
+            end
+        end)
+    end
+end)
+AddToggle(PerfSec, "Black Screen (CPU Saver)", false, function(state)
+    States.BlackScreen = state
+    BlackOverlay.Visible = state
+end)
 
 -- 7. CONFIG
 local CfgSec = CreateAccordion(ConfigPage, "Configuration Profiles", true)
-AddButton(CfgSec, "Save Active Configuration", "Save", true)
-AddButton(CfgSec, "Reload Saved Configuration", "Reload", false)
+AddButton(CfgSec, "Save Active Configuration", "Save", true, function()
+    -- Siap dihubungkan ke writefile() jika executor mendukung
+end)
+AddButton(CfgSec, "Reload Saved Configuration", "Reload", false, function()
+    -- Siap dihubungkan ke readfile() jika executor mendukung
+end)
 
 SelectInfo()
 
@@ -1003,7 +1313,7 @@ SelectInfo()
 local startTime = os.clock()
 local frameCount, lastTick, rot = 0, os.clock(), 0
 
-RunService.RenderStepped:Connect(function(dt)
+TrackConn(RunService.RenderStepped:Connect(function(dt)
     rot = (rot + dt * 75) % 360
     for _, grad in ipairs(RainbowGradients) do
         grad.Rotation = rot
@@ -1025,4 +1335,4 @@ RunService.RenderStepped:Connect(function(dt)
         end)
         PingLabel.Text = tostring(ping) .. " ms"
     end
-end)
+end))
