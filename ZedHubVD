@@ -2,7 +2,7 @@
     ZedHub UI - Violence District
     Theme: Purple Dahlia Transparent (Glass) + Animated Rainbow Border
     Side Pop-up Dropdown (Click Outside to Close) + Floating Serif "Z" Minimize Button
-    Mobile Delta Ready + Accurate Event-Driven ESP V2 + Pallet Fix + Hooked/Knocked Status + Item Icons
+    Mobile Delta Ready + ESP V2 + Pallet Fix + Hook Counter + No Fog + Fullbright + Weather Themes
 ]]
 
 local Players = game:GetService("Players")
@@ -10,6 +10,8 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
+local Lighting = game:GetService("Lighting")
+local ContentProvider = game:GetService("ContentProvider")
 local Stats = game:GetService("Stats")
 
 local LocalPlayer = Players.LocalPlayer
@@ -151,13 +153,425 @@ local States = {
 }
 
 -- ============================================================
+-- LIGHTING CACHE, NO FOG, FULLBRIGHT, WEATHER & HOOK COUNTER
+-- ============================================================
+local originalLighting = {
+    Brightness     = Lighting.Brightness,
+    ClockTime      = Lighting.ClockTime,
+    FogEnd         = Lighting.FogEnd,
+    FogStart       = Lighting.FogStart,
+    FogColor       = Lighting.FogColor,
+    GlobalShadows  = Lighting.GlobalShadows,
+    OutdoorAmbient = Lighting.OutdoorAmbient,
+}
+
+for _, v in ipairs(Lighting:GetChildren()) do
+    if v:IsA("Atmosphere") and not originalLighting.Atmosphere then
+        originalLighting.Atmosphere = { Density = v.Density, Offset = v.Offset, Glare = v.Glare, Haze = v.Haze }
+    elseif v:IsA("BlurEffect") and not originalLighting.Blur then
+        originalLighting.Blur = { Size = v.Size }
+    elseif v:IsA("ColorCorrectionEffect") and not originalLighting.ColorCorrection then
+        originalLighting.ColorCorrection = { Enabled = v.Enabled }
+    elseif v:IsA("SunRaysEffect") and not originalLighting.SunRays then
+        originalLighting.SunRays = { Enabled = v.Enabled }
+    end
+end
+
+getgenv().KYS_FogCache = {}
+getgenv().VD_CurrentSky = nil
+getgenv().VD_ParticleAnchor = nil
+getgenv().VD_WeatherCC = nil
+getgenv().VD_WeatherAtmosphere = nil
+
+local function RemoveFog()
+    pcall(function()
+        local map = workspace:FindFirstChild("Map")
+        if map then
+            for _, obj in ipairs(map:GetDescendants()) do
+                if obj.Name:lower():find("fog") or obj:IsA("Atmosphere") or obj:IsA("BloomEffect") or obj:IsA("BlurEffect") or obj:IsA("ColorCorrectionEffect") then
+                    if not getgenv().KYS_FogCache[obj] then
+                        getgenv().KYS_FogCache[obj] = {
+                            enabled = obj:IsA("PostEffect") and obj.Enabled or true,
+                            parent = obj.Parent,
+                        }
+                    end
+                    if obj:IsA("PostEffect") then obj.Enabled = false else obj.Parent = nil end
+                end
+            end
+        end
+    end)
+    pcall(function()
+        for _, obj in ipairs(Lighting:GetChildren()) do
+            if obj.Name ~= "VD_WeatherAtmosphere" and (obj:IsA("Atmosphere") or obj.Name:lower():find("fog")) then
+                if not getgenv().KYS_FogCache[obj] then
+                    getgenv().KYS_FogCache[obj] = {
+                        enabled = true,
+                        parent = obj.Parent,
+                        density = obj:IsA("Atmosphere") and obj.Density or nil,
+                    }
+                end
+                if obj:IsA("Atmosphere") then obj.Density = 0 else obj.Parent = nil end
+            end
+        end
+        Lighting.FogEnd = 100000
+        Lighting.FogStart = 0
+    end)
+end
+
+local function RestoreFog()
+    pcall(function()
+        for obj, data in pairs(getgenv().KYS_FogCache) do
+            if obj and data.parent then
+                if obj:IsA("PostEffect") then
+                    obj.Enabled = data.enabled
+                else
+                    obj.Parent = data.parent
+                    if obj:IsA("Atmosphere") and data.density ~= nil then
+                        obj.Density = data.density
+                    end
+                end
+            end
+        end
+        getgenv().KYS_FogCache = {}
+        Lighting.FogEnd = originalLighting.FogEnd or 1000
+        Lighting.FogStart = originalLighting.FogStart or 0
+    end)
+end
+
+local KYS_WeatherPresets = {
+    ["Default"] = {},
+    ["Christmas (Snow)"] = {
+        Lighting = { FogColor = Color3.fromRGB(150, 180, 220), FogEnd = 200, ClockTime = 8, OutdoorAmbient = Color3.fromRGB(100, 120, 150) },
+        Atmosphere = { Density = 0.5, Color = Color3.fromRGB(180, 200, 220), Decay = Color3.fromRGB(150, 180, 220), Haze = 5, Glare = 0 },
+        Particle = { Texture = "rbxasset://textures/particles/sparkles_main.dds", Color = ColorSequence.new(Color3.fromRGB(255, 255, 255)), Size = NumberSequence.new(1.5), Rate = 150, Speed = NumberRange.new(15, 25), Lifetime = NumberRange.new(4, 6), EmissionDirection = Enum.NormalId.Bottom, RotSpeed = NumberRange.new(-45, 45) }
+    },
+    ["Heavy Rain (Storm)"] = {
+        Lighting = { FogColor = Color3.fromRGB(50, 50, 60), FogEnd = 150, OutdoorAmbient = Color3.fromRGB(40, 40, 50), Brightness = 0.2, ClockTime = 12 },
+        CC = { TintColor = Color3.fromRGB(150, 150, 180), Contrast = 0.2, Saturation = -0.5 },
+        Particle = { Texture = "rbxasset://textures/particles/sparkles_main.dds", AnchorSize = Vector3.new(260, 1, 260), CameraOffset = Vector3.new(0, 38, -18), Squash = NumberSequence.new(16), Color = ColorSequence.new(Color3.fromRGB(235, 245, 255)), Size = NumberSequence.new(1.25), Rate = 2600, Speed = NumberRange.new(110, 145), Lifetime = NumberRange.new(0.85, 1.25), EmissionDirection = Enum.NormalId.Bottom, Transparency = NumberSequence.new(0), Acceleration = Vector3.new(-18, -75, 0), SpreadAngle = Vector2.new(3, 3), LightEmission = 1 }
+    },
+    ["Autumn (Musim Gugur)"] = {
+        Lighting = { FogColor = Color3.fromRGB(200, 150, 80), FogEnd = 500, OutdoorAmbient = Color3.fromRGB(180, 140, 70), ClockTime = 16.5 },
+        CC = { TintColor = Color3.fromRGB(255, 220, 180), Contrast = 0.1, Saturation = 0.2 },
+        Particle = { Texture = "rbxasset://textures/particles/sparkles_main.dds", AnchorSize = Vector3.new(210, 1, 210), CameraOffset = Vector3.new(0, 28, -16), Squash = NumberSequence.new(3.2), Color = ColorSequence.new({ ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 190, 45)), ColorSequenceKeypoint.new(0.45, Color3.fromRGB(235, 95, 20)), ColorSequenceKeypoint.new(1, Color3.fromRGB(135, 45, 10)) }), Size = NumberSequence.new(2.05), Rate = 360, Speed = NumberRange.new(8, 15), Lifetime = NumberRange.new(6, 10), EmissionDirection = Enum.NormalId.Bottom, Rotation = NumberRange.new(0, 360), RotSpeed = NumberRange.new(-220, 220), Transparency = NumberSequence.new(0), Acceleration = Vector3.new(18, -8, 6), SpreadAngle = Vector2.new(38, 38), LightEmission = 0.6 }
+    },
+    ["Cherry Blossom (Sakura)"] = {
+        Lighting = { FogColor = Color3.fromRGB(255, 200, 220), FogEnd = 600, OutdoorAmbient = Color3.fromRGB(255, 180, 200), ClockTime = 9 },
+        CC = { TintColor = Color3.fromRGB(255, 230, 240), Saturation = 0.3 },
+        Particle = { Texture = "rbxasset://textures/particles/sparkles_main.dds", AnchorSize = Vector3.new(160, 1, 160), CameraOffset = Vector3.new(0, 25, -18), Squash = NumberSequence.new(1.2), Color = ColorSequence.new({ ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 220, 235)), ColorSequenceKeypoint.new(0.55, Color3.fromRGB(255, 165, 205)), ColorSequenceKeypoint.new(1, Color3.fromRGB(255, 120, 180)) }), Size = NumberSequence.new(1.25), Rate = 190, Speed = NumberRange.new(5, 10), Lifetime = NumberRange.new(7, 10), EmissionDirection = Enum.NormalId.Bottom, Rotation = NumberRange.new(0, 360), RotSpeed = NumberRange.new(-170, 170), Transparency = NumberSequence.new(0), Acceleration = Vector3.new(14, -5, 5), SpreadAngle = Vector2.new(32, 32), LightEmission = 0.55 }
+    },
+    ["Sunset (Golden Hour)"] = {
+        Lighting = { FogColor = Color3.fromRGB(255, 120, 50), FogEnd = 1200, OutdoorAmbient = Color3.fromRGB(200, 100, 50), ClockTime = 17.5, Brightness = 1.5 },
+        CC = { TintColor = Color3.fromRGB(255, 200, 150), Contrast = 0.2, Saturation = 0.4 }
+    },
+    ["Blood Moon (Spooky)"] = {
+        Lighting = { FogColor = Color3.fromRGB(150, 10, 10), FogEnd = 500, OutdoorAmbient = Color3.fromRGB(80, 0, 0), ClockTime = 0, Brightness = 0.3 },
+        CC = { TintColor = Color3.fromRGB(255, 50, 50), Contrast = 0.4, Saturation = 0.5 },
+        Atmosphere = { Density = 0.35, Color = Color3.fromRGB(255, 0, 0), Decay = Color3.fromRGB(100, 0, 0), Haze = 5, Glare = 0 }
+    },
+    ["Toxic Wasteland"] = {
+        Lighting = { FogColor = Color3.fromRGB(80, 150, 50), FogEnd = 250, OutdoorAmbient = Color3.fromRGB(50, 120, 40), ClockTime = 12, Brightness = 1 },
+        CC = { TintColor = Color3.fromRGB(150, 255, 150), Contrast = 0.1, Saturation = 0.3 },
+        Particle = { Texture = "rbxasset://textures/particles/sparkles_main.dds", Color = ColorSequence.new(Color3.fromRGB(100, 255, 50)), Size = NumberSequence.new(0.8), Rate = 200, Speed = NumberRange.new(50, 60), Lifetime = NumberRange.new(2, 3), EmissionDirection = Enum.NormalId.Bottom, Transparency = NumberSequence.new(0.5) }
+    },
+    ["Vaporwave (Synthwave)"] = {
+        Lighting = { FogColor = Color3.fromRGB(200, 50, 255), FogEnd = 500, OutdoorAmbient = Color3.fromRGB(150, 0, 200), ClockTime = 20, Brightness = 1 },
+        CC = { TintColor = Color3.fromRGB(255, 100, 255), Contrast = 0.3, Saturation = 0.5 }
+    },
+    ["Midnight (Pitch Black)"] = {
+        Lighting = { FogColor = Color3.fromRGB(0, 0, 0), FogEnd = 100, OutdoorAmbient = Color3.fromRGB(0, 0, 0), Brightness = 0, ClockTime = 0 },
+        CC = { TintColor = Color3.fromRGB(50, 50, 50), Contrast = 0.5, Saturation = -0.8 }
+    }
+}
+
+local function VD_UpdateWeatherAnchor()
+    local anchor = getgenv().VD_ParticleAnchor
+    if not anchor then return end
+
+    if anchor.Parent ~= workspace then
+        pcall(function() anchor.Parent = workspace end)
+    end
+
+    local camera = workspace.CurrentCamera
+    if camera then
+        local offset = Vector3.new(
+            anchor:GetAttribute("VD_CameraOffsetX") or 0,
+            anchor:GetAttribute("VD_CameraOffsetY") or 30,
+            anchor:GetAttribute("VD_CameraOffsetZ") or 0
+        )
+        local worldPos = camera.CFrame.Position
+            + camera.CFrame.RightVector * offset.X
+            + Vector3.new(0, offset.Y, 0)
+            + camera.CFrame.LookVector * math.abs(offset.Z)
+        anchor.CFrame = CFrame.new(worldPos)
+        return
+    end
+
+    local char = LocalPlayer.Character
+    if char and char:FindFirstChild("Head") then
+        anchor.CFrame = CFrame.new(char.Head.Position + Vector3.new(0, 30, 0))
+    end
+end
+
+local function VD_ApplyWeather(themeName)
+    local theme = KYS_WeatherPresets[themeName] or KYS_WeatherPresets["Default"]
+
+    if getgenv().VD_CurrentSky and getgenv().VD_CurrentSky.Parent then getgenv().VD_CurrentSky:Destroy() end
+    getgenv().VD_CurrentSky = nil
+
+    if getgenv().VD_WeatherCC and getgenv().VD_WeatherCC.Parent then getgenv().VD_WeatherCC:Destroy() end
+    getgenv().VD_WeatherCC = nil
+
+    if getgenv().VD_WeatherAtmosphere and getgenv().VD_WeatherAtmosphere.Parent then getgenv().VD_WeatherAtmosphere:Destroy() end
+    getgenv().VD_WeatherAtmosphere = nil
+
+    if theme.Atmosphere then
+        local atm = Instance.new("Atmosphere")
+        atm.Name = "VD_WeatherAtmosphere"
+        for k, v in pairs(theme.Atmosphere) do pcall(function() atm[k] = v end) end
+        atm.Parent = Lighting
+        getgenv().VD_WeatherAtmosphere = atm
+    end
+
+    if theme.CC then
+        local cc = Instance.new("ColorCorrectionEffect")
+        cc.Name = "VD_WeatherCC"
+        for k, v in pairs(theme.CC) do pcall(function() cc[k] = v end) end
+        cc.Parent = Lighting
+        getgenv().VD_WeatherCC = cc
+    end
+
+    if theme.Lighting then
+        for k, v in pairs(theme.Lighting) do
+            pcall(function() Lighting[k] = v end)
+        end
+    else
+        if not States.Fullbright and not States.NoFog then
+            Lighting.Brightness = originalLighting.Brightness
+            Lighting.ClockTime = originalLighting.ClockTime
+            Lighting.FogEnd = originalLighting.FogEnd
+            Lighting.FogStart = originalLighting.FogStart
+            Lighting.FogColor = originalLighting.FogColor
+            Lighting.OutdoorAmbient = originalLighting.OutdoorAmbient
+            Lighting.GlobalShadows = originalLighting.GlobalShadows
+        end
+    end
+
+    if States.NoFog then RemoveFog() end
+
+    if getgenv().VD_ParticleAnchor and getgenv().VD_ParticleAnchor.Parent then
+        getgenv().VD_ParticleAnchor:Destroy()
+    end
+    getgenv().VD_ParticleAnchor = nil
+
+    if theme.Particle then
+        local anchor = Instance.new("Part")
+        anchor.Name = "VD_WeatherAnchor"
+        anchor.Transparency = 0.99
+        anchor.CanCollide = false
+        anchor.Anchored = true
+        anchor.Size = theme.Particle.AnchorSize or Vector3.new(120, 1, 120)
+        anchor:SetAttribute("VD_CameraOffsetX", theme.Particle.CameraOffset and theme.Particle.CameraOffset.X or 0)
+        anchor:SetAttribute("VD_CameraOffsetY", theme.Particle.CameraOffset and theme.Particle.CameraOffset.Y or 30)
+        anchor:SetAttribute("VD_CameraOffsetZ", theme.Particle.CameraOffset and theme.Particle.CameraOffset.Z or 0)
+
+        local pe = Instance.new("ParticleEmitter")
+        pe.Name = "VD_WeatherEmitter"
+        pe.Enabled = true
+        pe.EmissionDirection = Enum.NormalId.Bottom
+        pe.LockedToPart = false
+        pe.ZOffset = 2
+        pe.LightEmission = 0.25
+        pe.SpreadAngle = Vector2.new(10, 10)
+        pcall(function() pe.Shape = Enum.ParticleEmitterShape.Box end)
+        pcall(function() pe.ShapeStyle = Enum.ParticleEmitterShapeStyle.Volume end)
+
+        for k, v in pairs(theme.Particle) do
+            if k ~= "AnchorSize" and k ~= "CameraOffset" then
+                pcall(function() pe[k] = v end)
+            end
+        end
+        pe.Parent = anchor
+
+        if themeName == "Heavy Rain (Storm)" then
+            local nearRain = Instance.new("ParticleEmitter")
+            nearRain.Name = "VD_WeatherRainNearEmitter"
+            nearRain.Enabled = true
+            nearRain.Texture = "rbxasset://textures/particles/sparkles_main.dds"
+            nearRain.Color = ColorSequence.new(Color3.fromRGB(230, 240, 255))
+            nearRain.Transparency = NumberSequence.new(0)
+            nearRain.Size = NumberSequence.new(1.65)
+            nearRain.Squash = NumberSequence.new(20)
+            nearRain.Rate = 1800
+            nearRain.Speed = NumberRange.new(70, 95)
+            nearRain.Lifetime = NumberRange.new(0.75, 1.05)
+            nearRain.EmissionDirection = Enum.NormalId.Bottom
+            nearRain.Acceleration = Vector3.new(-24, -90, 0)
+            nearRain.SpreadAngle = Vector2.new(2, 2)
+            nearRain.LockedToPart = false
+            nearRain.ZOffset = 6
+            nearRain.LightEmission = 1
+            pcall(function() nearRain.Shape = Enum.ParticleEmitterShape.Box end)
+            pcall(function() nearRain.ShapeStyle = Enum.ParticleEmitterShapeStyle.Volume end)
+            nearRain.Parent = anchor
+
+            local rainSheet = Instance.new("ParticleEmitter")
+            rainSheet.Name = "VD_WeatherRainSheetEmitter"
+            rainSheet.Enabled = true
+            rainSheet.Texture = "rbxasset://textures/particles/smoke_main.dds"
+            rainSheet.Color = ColorSequence.new(Color3.fromRGB(170, 195, 225))
+            rainSheet.Transparency = NumberSequence.new(0.45)
+            rainSheet.Size = NumberSequence.new(3.2)
+            rainSheet.Squash = NumberSequence.new(7)
+            rainSheet.Rate = 650
+            rainSheet.Speed = NumberRange.new(45, 65)
+            rainSheet.Lifetime = NumberRange.new(1.0, 1.5)
+            rainSheet.EmissionDirection = Enum.NormalId.Bottom
+            rainSheet.Acceleration = Vector3.new(-14, -55, 0)
+            rainSheet.SpreadAngle = Vector2.new(8, 8)
+            rainSheet.LockedToPart = false
+            rainSheet.ZOffset = 3
+            rainSheet.LightEmission = 0.35
+            pcall(function() rainSheet.Shape = Enum.ParticleEmitterShape.Box end)
+            pcall(function() rainSheet.ShapeStyle = Enum.ParticleEmitterShapeStyle.Volume end)
+            rainSheet.Parent = anchor
+        elseif themeName == "Autumn (Musim Gugur)" then
+            local bigLeaves = Instance.new("ParticleEmitter")
+            bigLeaves.Name = "VD_WeatherAutumnBigLeavesEmitter"
+            bigLeaves.Enabled = true
+            bigLeaves.Texture = "rbxasset://textures/particles/sparkles_main.dds"
+            bigLeaves.Color = ColorSequence.new({
+                ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 205, 55)),
+                ColorSequenceKeypoint.new(0.35, Color3.fromRGB(230, 95, 25)),
+                ColorSequenceKeypoint.new(0.7, Color3.fromRGB(165, 65, 20)),
+                ColorSequenceKeypoint.new(1, Color3.fromRGB(110, 40, 8))
+            })
+            bigLeaves.Transparency = NumberSequence.new(0)
+            bigLeaves.Size = NumberSequence.new({
+                NumberSequenceKeypoint.new(0, 2.4),
+                NumberSequenceKeypoint.new(0.5, 3.1),
+                NumberSequenceKeypoint.new(1, 1.8)
+            })
+            bigLeaves.Squash = NumberSequence.new(4.5)
+            bigLeaves.Rate = 150
+            bigLeaves.Speed = NumberRange.new(5, 10)
+            bigLeaves.Lifetime = NumberRange.new(8, 12)
+            bigLeaves.EmissionDirection = Enum.NormalId.Bottom
+            bigLeaves.Rotation = NumberRange.new(0, 360)
+            bigLeaves.RotSpeed = NumberRange.new(-280, 280)
+            bigLeaves.Acceleration = Vector3.new(24, -5, 10)
+            bigLeaves.SpreadAngle = Vector2.new(45, 45)
+            bigLeaves.LockedToPart = false
+            bigLeaves.ZOffset = 5
+            bigLeaves.LightEmission = 0.65
+            pcall(function() bigLeaves.Shape = Enum.ParticleEmitterShape.Box end)
+            pcall(function() bigLeaves.ShapeStyle = Enum.ParticleEmitterShapeStyle.Volume end)
+            bigLeaves.Parent = anchor
+        end
+
+        anchor.Parent = workspace
+        getgenv().VD_ParticleAnchor = anchor
+
+        if theme.Particle.Texture then
+            task.spawn(function()
+                pcall(function() ContentProvider:PreloadAsync({ pe }) end)
+            end)
+        end
+
+        pcall(VD_UpdateWeatherAnchor)
+    end
+end
+
+local function KYS_UpdateHookCounter(enabled)
+    local playerGui = LocalPlayer:FindFirstChild("PlayerGui")
+    if not playerGui then return end
+
+    for _, gui in ipairs(playerGui:GetChildren()) do
+        if gui:IsA("ScreenGui") and gui.Name:match("%-mob$") then
+            local frame = gui:FindFirstChild("Frame")
+            if frame then
+                for i = 1, 5 do
+                    local survivorFrame = frame:FindFirstChild("Survivor" .. i)
+                    local imageLabel = survivorFrame and survivorFrame:FindFirstChild("ImageLabel")
+                    local textLabel = survivorFrame and survivorFrame:FindFirstChild("TextLabel")
+
+                    if imageLabel and textLabel then
+                        local counter = imageLabel:FindFirstChild("Counter")
+                        if counter then
+                            pcall(function()
+                                if counter.Visible ~= enabled then
+                                    counter.Visible = enabled
+                                end
+                            end)
+                        end
+
+                        local labelName = "KYS_CustomHookCounter"
+                        local customLabel = imageLabel:FindFirstChild(labelName)
+
+                        if enabled then
+                            local playerName = textLabel.Text
+                            local player = nil
+                            for _, p in ipairs(Players:GetPlayers()) do
+                                if p.Name == playerName or p.DisplayName == playerName then
+                                    player = p
+                                    break
+                                end
+                            end
+
+                            local hookCount = 0
+                            if player then
+                                hookCount = player:GetAttribute("HookCount") or (player.Character and player.Character:GetAttribute("HookCount")) or 0
+                            end
+
+                            if not customLabel then
+                                customLabel = Instance.new("TextLabel")
+                                customLabel.Name = labelName
+                                customLabel.Size = UDim2.new(1, 0, 0.35, 0)
+                                customLabel.Position = UDim2.new(0, 0, 0.65, 0)
+                                customLabel.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
+                                customLabel.BackgroundTransparency = 0.5
+                                customLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
+                                customLabel.TextStrokeColor3 = Color3.fromRGB(0, 0, 0)
+                                customLabel.TextStrokeTransparency = 0
+                                customLabel.TextScaled = true
+                                customLabel.Font = Enum.Font.SourceSansBold
+                                customLabel.Parent = imageLabel
+                            end
+
+                            customLabel.Visible = true
+                            if hookCount >= 3 then
+                                customLabel.Text = "DEAD"
+                                customLabel.TextColor3 = Color3.fromRGB(255, 75, 75)
+                            else
+                                customLabel.Text = "Hooks: " .. tostring(hookCount)
+                                if hookCount == 2 then
+                                    customLabel.TextColor3 = Color3.fromRGB(255, 140, 0)
+                                elseif hookCount == 1 then
+                                    customLabel.TextColor3 = Color3.fromRGB(255, 215, 0)
+                                else
+                                    customLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
+                                end
+                            end
+                        else
+                            if customLabel then
+                                customLabel.Visible = false
+                            end
+                        end
+                    end
+                end
+            end
+        end
+    end
+end
+
+-- ============================================================
 -- ESP V2 ENGINE (Violence District + Pallet + Di Hook + Knock + Item Icons)
 -- ============================================================
 local ESP_Folder = Create("Folder", { Name = "ZedHub_ESP_Cache" }, ParentGui)
 local ESP_Colors = {
-    Survivor    = Color3.fromRGB(168, 85, 247),  -- Purple Dahlia Accent
-    Killer      = Color3.fromRGB(255, 0, 128),   -- Magenta Neon
-    Spectator   = Color3.fromRGB(216, 196, 232), -- Lilac Muted
+    Survivor    = Color3.fromRGB(168, 85, 247),
+    Killer      = Color3.fromRGB(255, 0, 128),
+    Spectator   = Color3.fromRGB(216, 196, 232),
     Generator   = Color3.fromRGB(0, 170, 255),
     Hook        = Color3.fromRGB(255, 65, 65),
     Gate        = Color3.fromRGB(255, 225, 0),
@@ -167,7 +581,7 @@ local ESP_Colors = {
 }
 
 local ESP_Objects = {}
-local ItemDisplayNames = {} -- Opsional: isi ["NamaItem"] = true jika ingin filter ketat
+local ItemDisplayNames = {}
 local ItemImageCache = {}
 local WorldReg = { Generator = {}, Hook = {}, Gate = {}, Window = {}, Palletwrong = {}, SCPZombie = {} }
 local ESP_Running = true
@@ -271,9 +685,6 @@ local function GetGeneratorLabel(model)
     return table.concat(parts, " "), Color3.fromHSV(math.clamp((pct / 100) * 0.33, 0, 0.33), 1, 1)
 end
 
--- ============================================================
--- HELPER PALLET & HOOKED / KNOCKED SURVIVOR
--- ============================================================
 local function IsPalletDestroyed(model)
     if not model or not model.Parent then return true end
     local ok, broken = pcall(function()
@@ -365,7 +776,6 @@ local function ApplyESP(adornee, tagPart, color, labelText, showTag, showDist, i
         ESP_Objects[adornee] = data
     end
 
-    -- 1. Highlight
     if not data.Highlight or not data.Highlight.Parent then
         data.Highlight = Create("Highlight", {
             Name = "ZedHL",
@@ -378,7 +788,6 @@ local function ApplyESP(adornee, tagPart, color, labelText, showTag, showDist, i
     data.Highlight.FillTransparency = isPlayer and 0.85 or 0.92
     data.Highlight.OutlineTransparency = isPlayer and 0.1 or 0.4
 
-    -- 2. Nametag & Distance
     if (showTag or showDist) and ValidPart(tagPart) then
         if not data.Billboard or not data.Billboard.Parent then
             local bb = Create("BillboardGui", {
@@ -413,7 +822,6 @@ local function ApplyESP(adornee, tagPart, color, labelText, showTag, showDist, i
         data.Billboard = nil
     end
 
-    -- 3. Survivor Item Icon (Cached)
     if isPlayer and plrObj and States.ESP_Items and GetRole(plrObj) == "Survivor" then
         local torso = adornee:FindFirstChild("HumanoidRootPart") or adornee:FindFirstChild("UpperTorso") or adornee:FindFirstChild("Torso")
         local itemName = GetSurvivorItem(plrObj)
@@ -538,9 +946,7 @@ local ScreenGui = Create("ScreenGui", {
     ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
 }, ParentGui)
 
--- ============================================================
--- FLOATING MINIMIZE BUTTON
--- ============================================================
+-- Floating Minimize Button
 local MiniContainer = Create("Frame", {
     Name = "ZedHubMini",
     Size = UDim2.fromOffset(62, 62),
@@ -849,6 +1255,10 @@ end)
 
 CloseBtn.MouseButton1Click:Connect(function()
     ESP_Running = false
+    States.HookCounter = false
+    KYS_UpdateHookCounter(false)
+    RestoreFog()
+    VD_ApplyWeather("Default")
     if RenderConn then RenderConn:Disconnect() end
     if DescAddedConn then DescAddedConn:Disconnect() end
     if DescRemovedConn then DescRemovedConn:Disconnect() end
@@ -1212,7 +1622,7 @@ Create("TextLabel", {
     Size = UDim2.new(1, -24, 0, 18),
     Position = UDim2.fromOffset(14, 38),
     BackgroundTransparency = 1,
-    Text = "Violence District UI + ESP V2 (Pallet Fix, Di Hook, Knock, Items) aktif.",
+    Text = "ESP V2 + Pallet Fix + Hook Counter + No Fog + Fullbright + Weather Themes.",
     TextColor3 = Theme.TextMuted,
     TextSize = 11,
     Font = Enum.Font.Gotham,
@@ -1283,9 +1693,28 @@ AddToggle(WorldEspSec, "ESP Pallet", false, function(s) States.ESP_Pallet = s en
 AddToggle(WorldEspSec, "ESP SCP / Zombie", false, function(s) States.ESP_Zombie = s end)
 
 local EnvSec = CreateAccordion(VisualPage, "Environment & Camera", false)
-AddToggle(EnvSec, "Fullbright", false, function(s) States.Fullbright = s end)
-AddToggle(EnvSec, "No Fog", false, function(s) States.NoFog = s end)
-AddDropdown(EnvSec, "Weather / Sky Theme", {"Default", "Snow", "Heavy Rain", "Autumn", "Sakura", "Sunset", "Blood Moon"}, "Default", function(v) States.WeatherTheme = v end, false)
+AddToggle(EnvSec, "Fullbright", false, function(s)
+    States.Fullbright = s
+end)
+AddToggle(EnvSec, "No Fog", false, function(s)
+    States.NoFog = s
+    if s then RemoveFog() else RestoreFog() end
+end)
+AddDropdown(EnvSec, "Weather / Sky Theme", {
+    "Default",
+    "Christmas (Snow)",
+    "Heavy Rain (Storm)",
+    "Autumn (Musim Gugur)",
+    "Cherry Blossom (Sakura)",
+    "Sunset (Golden Hour)",
+    "Blood Moon (Spooky)",
+    "Toxic Wasteland",
+    "Vaporwave (Synthwave)",
+    "Midnight (Pitch Black)",
+}, "Default", function(v)
+    States.WeatherTheme = v
+    VD_ApplyWeather(v)
+end, false)
 AddInput(EnvSec, "Camera FOV", "70", "70", function(v) States.CameraFOV = tonumber(v) or 70 end)
 AddToggle(EnvSec, "Third Person (Killer)", false, function(s) States.ThirdPersonKiller = s end)
 AddToggle(EnvSec, "Shift Lock", false, function(s) States.ShiftLock = s end)
@@ -1293,7 +1722,10 @@ AddToggle(EnvSec, "Infinity Zoom Out", false, function(s) States.InfinityZoom = 
 AddToggle(EnvSec, "No Cutscene", false, function(s) States.NoCutscene = s end)
 AddToggle(EnvSec, "Game Info Panel", false, function(s) States.GameInfoPanel = s end)
 AddToggle(EnvSec, "Hide Survivor Icon", false, function(s) States.HideSurvivorIcon = s end)
-AddToggle(EnvSec, "Hook Counter", false, function(s) States.HookCounter = s end)
+AddToggle(EnvSec, "Hook Counter", false, function(s)
+    States.HookCounter = s
+    KYS_UpdateHookCounter(s)
+end)
 
 -- 3. SURVIVOR
 local SkillSec = CreateAccordion(SurvivorPage, "Skillcheck & Vault", true)
@@ -1394,13 +1826,87 @@ AddButton(MiscSec, "Copy Avatar", "Copy", false, function() end)
 SelectInfo()
 
 -- ============================================================
+-- FULLBRIGHT & WEATHER LIGHTING LOOP (0.5s)
+-- ============================================================
+task.spawn(function()
+    while ESP_Running and ScreenGui.Parent do
+        if States.Fullbright then
+            local weatherTheme = States.WeatherTheme and KYS_WeatherPresets[States.WeatherTheme]
+            local keepWeatherLighting = States.WeatherTheme and States.WeatherTheme ~= "Default" and weatherTheme and weatherTheme.Lighting
+            if keepWeatherLighting then
+                for k, v in pairs(weatherTheme.Lighting) do
+                    pcall(function() Lighting[k] = v end)
+                end
+                Lighting.Brightness = math.max(Lighting.Brightness, 2)
+                Lighting.GlobalShadows = false
+                if States.NoFog then
+                    Lighting.FogStart = 0
+                    Lighting.FogEnd = 100000
+                end
+            else
+                Lighting.Brightness     = 2
+                Lighting.ClockTime      = 14
+                Lighting.GlobalShadows  = false
+                Lighting.OutdoorAmbient = Color3.fromRGB(128, 128, 128)
+                Lighting.FogStart       = 0
+                Lighting.FogEnd         = 100000
+            end
+            for _, v in ipairs(Lighting:GetChildren()) do
+                if v:IsA("Atmosphere") and v.Name ~= "VD_WeatherAtmosphere" then
+                    v.Density = 0; v.Offset = 0; v.Glare = 0; v.Haze = 0
+                end
+                if v:IsA("BlurEffect") then v.Size = 0 end
+                if v:IsA("ColorCorrectionEffect") and v.Name ~= "VD_WeatherCC" then v.Enabled = false end
+                if v:IsA("SunRaysEffect") then v.Enabled = false end
+            end
+        else
+            if States.WeatherTheme and States.WeatherTheme ~= "Default" and KYS_WeatherPresets[States.WeatherTheme] then
+                local theme = KYS_WeatherPresets[States.WeatherTheme]
+                if theme.Lighting then
+                    for k, v in pairs(theme.Lighting) do
+                        pcall(function() Lighting[k] = v end)
+                    end
+                end
+            else
+                Lighting.Brightness     = originalLighting.Brightness
+                Lighting.ClockTime      = originalLighting.ClockTime
+                Lighting.FogEnd         = States.NoFog and 100000 or originalLighting.FogEnd
+                Lighting.FogStart       = States.NoFog and 0 or (originalLighting.FogStart or 0)
+                Lighting.GlobalShadows  = originalLighting.GlobalShadows
+                Lighting.OutdoorAmbient = originalLighting.OutdoorAmbient
+                for _, v in ipairs(Lighting:GetChildren()) do
+                    if v:IsA("Atmosphere") and v.Name ~= "VD_WeatherAtmosphere" and originalLighting.Atmosphere then
+                        v.Density = States.NoFog and 0 or (originalLighting.Atmosphere.Density or 0.3)
+                        v.Offset  = originalLighting.Atmosphere.Offset or 0.25
+                        v.Glare   = originalLighting.Atmosphere.Glare or 0
+                        v.Haze    = originalLighting.Atmosphere.Haze or 0
+                    end
+                    if v:IsA("BlurEffect") and originalLighting.Blur then v.Size = originalLighting.Blur.Size or 0 end
+                    if v:IsA("ColorCorrectionEffect") and v.Name ~= "VD_WeatherCC" and originalLighting.ColorCorrection then
+                        v.Enabled = originalLighting.ColorCorrection.Enabled or false
+                    end
+                    if v:IsA("SunRaysEffect") and originalLighting.SunRays then
+                        v.Enabled = originalLighting.SunRays.Enabled or false
+                    end
+                end
+            end
+        end
+
+        if States.HookCounter then
+            pcall(KYS_UpdateHookCounter, true)
+        end
+
+        task.wait(0.5)
+    end
+end)
+
+-- ============================================================
 -- ESP V2 BACKGROUND LOOP (0.25s interval - Event-Driven Registry)
 -- ============================================================
 task.spawn(function()
     while ESP_Running and ScreenGui.Parent do
         local active = {}
 
-        -- 1. Player ESP (Purple Dahlia + Role Team + Status Di Hook / Knock + Item Icons)
         if States.ESP_Survivor or States.ESP_Killer or States.ESP_Spectator then
             for _, plr in ipairs(Players:GetPlayers()) do
                 if plr ~= LocalPlayer and plr.Character then
@@ -1430,7 +1936,6 @@ task.spawn(function()
             end
         end
 
-        -- 2. World ESP (Registry Ringan + Status Pallet)
         local catMap = {
             Generator   = States.ESP_Generator,
             Hook        = States.ESP_Hook,
@@ -1474,7 +1979,7 @@ task.spawn(function()
     ClearAllESP()
 end)
 
--- Animasi Rainbow Border + Live Stats (FPS, Uptime, Ping)
+-- Animasi Rainbow Border + Weather Anchor + Live Stats (FPS, Uptime, Ping)
 local startTime = os.clock()
 local frameCount, lastTick, rot = 0, os.clock(), 0
 
@@ -1482,6 +1987,10 @@ RenderConn = RunService.RenderStepped:Connect(function(dt)
     rot = (rot + dt * 75) % 360
     for _, grad in ipairs(RainbowGradients) do
         grad.Rotation = rot
+    end
+
+    if getgenv().VD_ParticleAnchor then
+        VD_UpdateWeatherAnchor()
     end
 
     frameCount += 1
