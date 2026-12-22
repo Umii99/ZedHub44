@@ -1,1022 +1,1028 @@
--- ZedHub x Violence District (Complete Single-File Port + Purple Dahlia ESP, Delta/Mobile Safe)
--- Theme: Purple Dahlia Glassmorphism + Animated Rainbow Border + Floating 'Z' Minimize
+--[[
+    ZedHub UI - Violence District
+    Theme: Purple Dahlia Transparent (Glass) + Animated Rainbow Border
+    Side Pop-up Dropdown (Click Outside to Close) + Floating Serif "Z" Minimize Button
+    Mobile Delta Ready
+]]
 
 local Players = game:GetService("Players")
-local RunService = game:GetService("RunService")
-local UserInputService = game:GetService("UserInputService")
-local Lighting = game:GetService("Lighting")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local Workspace = game:GetService("Workspace")
-local CoreGui = game:GetService("CoreGui")
+local RunService = game:GetService("RunService")
+local TweenService = game:GetService("TweenService")
+local UserInputService = game:GetService("UserInputService")
 local Stats = game:GetService("Stats")
 
 local LocalPlayer = Players.LocalPlayer
-local Camera = Workspace.CurrentCamera
+local ParentGui = (gethui and gethui()) or game:GetService("CoreGui") or LocalPlayer:WaitForChild("PlayerGui")
 
-getgenv().ZedHub = getgenv().ZedHub or {}
-local ZH = getgenv().ZedHub
-ZH.Connections = ZH.Connections or {}
-ZH.API = ZH.API or {}
-
-local function trackConn(key, conn)
-	if ZH.Connections[key] then
-		pcall(function() ZH.Connections[key]:Disconnect() end)
-	end
-	ZH.Connections[key] = conn
-	return conn
+if ParentGui:FindFirstChild("ZedHubUI") then
+    ParentGui.ZedHubUI:Destroy()
 end
 
--- =========================================================
--- 1. STATE & DEFAULT-OFF RESET LIST
--- =========================================================
-ZH.Flags = ZH.Flags or {
-	-- Dashboard / HUD
-	ShowPingFPS = false,
-	ShowHookCounter = false,
-
-	-- Visual / ESP
-	ESP_Players = false,
-	ESP_Objects = false,
-	DahliaGlow = false,
-	RadarEnabled = false,
-	Fullbright = false,
-	NoFog = false,
-	WeatherPreset = "Default",
-	AntiBlind = false,
-
-	-- Combat / Aim
-	SilentAim_Twist = false,
-	SilentAim_Flashlight = false,
-	SilentAim_Veil = false,
-	AimLock = false,
-	AimLockKey = Enum.KeyCode.B,
-	AutoParry = false,
-	AutoSkillcheck = "Off", -- Off | Normal | Perfect | Instant
-	HitboxExpand = false,
-	HitboxSize = 8,
-
-	-- Survivor
-	AntiFail = true,
-	AutoVault = false,
-	AutoPallet = false,
-	FakeParry = false,
-	FakeGen = false,
-	FakeGenKey = Enum.KeyCode.V,
-	GenBypass = false,
-	CureFlaskLaser = false,
-	Perk_Flowstate = false,
-	Perk_QuickRecovery = false,
-	Perk_PerfectLanding = false,
-	Perk_AdrenalineRush = false,
-
-	-- Killer
-	AutoHook = false,
-	AutoKickGen = false,
-	AutoDropPallets = false,
-	KystKiller = false,
-
-	-- Player & Avatar
-	Moonwalk = false,
-	TargetLock = false,
-	SpoofStats = false,
-	HideName = false,
-	KorlessMorph = false,
-	EmoteActive = false,
+-- Palet Purple Dahlia
+local Theme = {
+    BgMain      = Color3.fromRGB(24, 12, 34),
+    BgSidebar   = Color3.fromRGB(18, 9, 26),
+    BgCard      = Color3.fromRGB(36, 18, 52),
+    BgInput     = Color3.fromRGB(20, 10, 30),
+    Border      = Color3.fromRGB(98, 52, 138),
+    Accent      = Color3.fromRGB(168, 85, 247),
+    AccentGlow  = Color3.fromRGB(216, 180, 254),
+    BadgePurple = Color3.fromRGB(126, 34, 206),
+    TextWhite   = Color3.fromRGB(255, 255, 255),
+    TextMuted   = Color3.fromRGB(216, 196, 232),
+    ToggleOff   = Color3.fromRGB(52, 30, 70),
+    Success     = Color3.fromRGB(52, 211, 153),
 }
 
-ZH.VD_DefaultOffFlags = {
-	"ShowPingFPS", "ShowHookCounter", "ESP_Players", "ESP_Objects", "DahliaGlow",
-	"RadarEnabled", "Fullbright", "NoFog", "AntiBlind", "SilentAim_Twist",
-	"SilentAim_Flashlight", "SilentAim_Veil", "AimLock", "AutoParry", "HitboxExpand",
-	"AutoVault", "AutoPallet", "FakeParry", "FakeGen", "GenBypass", "CureFlaskLaser",
-	"Perk_Flowstate", "Perk_QuickRecovery", "Perk_PerfectLanding", "Perk_AdrenalineRush",
-	"AutoHook", "AutoKickGen", "AutoDropPallets", "KystKiller", "Moonwalk",
-	"TargetLock", "SpoofStats", "HideName", "KorlessMorph", "EmoteActive",
+local function Create(class, props, parent)
+    local inst = Instance.new(class)
+    for k, v in pairs(props or {}) do
+        inst[k] = v
+    end
+    if parent then inst.Parent = parent end
+    return inst
+end
+
+local function Corner(parent, radius)
+    return Create("UICorner", { CornerRadius = UDim.new(0, radius or 6) }, parent)
+end
+
+local function Stroke(parent, color, thickness, transparency)
+    return Create("UIStroke", {
+        Color = color or Theme.Border,
+        Thickness = thickness or 1,
+        Transparency = transparency or 0,
+        ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+    }, parent)
+end
+
+-- Fungsi Rainbow Border Animasi
+local RainbowGradients = {}
+local function AddRainbowBorder(parent, thickness)
+    local s = Stroke(parent, Color3.new(1, 1, 1), thickness or 1.8, 0)
+    local g = Create("UIGradient", {
+        Color = ColorSequence.new({
+            ColorSequenceKeypoint.new(0.00, Color3.fromRGB(255, 0, 128)),
+            ColorSequenceKeypoint.new(0.20, Color3.fromRGB(168, 85, 247)),
+            ColorSequenceKeypoint.new(0.40, Color3.fromRGB(56, 189, 248)),
+            ColorSequenceKeypoint.new(0.60, Color3.fromRGB(52, 211, 153)),
+            ColorSequenceKeypoint.new(0.80, Color3.fromRGB(250, 204, 21)),
+            ColorSequenceKeypoint.new(1.00, Color3.fromRGB(255, 0, 128)),
+        })
+    }, s)
+    table.insert(RainbowGradients, g)
+    return s
+end
+
+-- Drag Helper (Support Touch Mobile & Mouse)
+local function MakeDraggable(handle, target)
+    local dragging, dragInput, dragStart, startPos
+    handle.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+            dragging = true
+            dragStart = input.Position
+            startPos = target.Position
+            input.Changed:Connect(function()
+                if input.UserInputState == Enum.UserInputState.End then dragging = false end
+            end)
+        end
+    end)
+    handle.InputChanged:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
+            dragInput = input
+        end
+    end)
+    UserInputService.InputChanged:Connect(function(input)
+        if input == dragInput and dragging then
+            local delta = input.Position - dragStart
+            target.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y)
+        end
+    end)
+end
+
+-- ============================================================
+-- VIOLENCE DISTRICT STATES (Siap diisi logika Remote / ESP)
+-- ============================================================
+local States = {
+    -- Survivor & Auto Farm
+    AutoRepairGen    = false,
+    AutoSkillCheck   = false,
+    AutoEscapeGate   = false,
+    AutoHealTeammate = false,
+    AutoParry        = false,
+    SelectedTargets  = { "All Generators" },
+
+    -- Killer / Combat
+    AutoAttack       = false,
+    KillAura         = false,
+    AttackRange      = 12,
+    AutoPickUp       = false,
+    NoStun           = false,
+
+    -- Visuals / ESP
+    EspSurvivor      = false,
+    EspKiller        = false,
+    EspGenerator     = false,
+    EspExitGate      = false,
+    EspPallet        = false,
+    Fullbright       = false,
+
+    -- Player & Utility
+    WalkSpeed        = 16,
+    JumpPower        = 50,
+    NoClip           = false,
+    AntiAFK          = true,
+    InfiniteStamina  = false,
 }
 
-local LightingBackup = {
-	Brightness = Lighting.Brightness,
-	GlobalShadows = Lighting.GlobalShadows,
-	FogEnd = Lighting.FogEnd,
-	ClockTime = Lighting.ClockTime,
-	Ambient = Lighting.Ambient,
+local TargetList = {
+    "All Generators",
+    "Nearest Generator",
+    "Exit Gate A",
+    "Exit Gate B",
+    "Downed Survivors",
 }
 
-local DahliaPalette = {
-	PlayerFill = Color3.fromRGB(196, 92, 255),
-	PlayerOutline = Color3.fromRGB(244, 214, 255),
-	KillerFill = Color3.fromRGB(255, 68, 178),
-	KillerOutline = Color3.fromRGB(255, 215, 245),
-	Objective = Color3.fromRGB(172, 128, 255),
-	Hazard = Color3.fromRGB(128, 42, 176),
-	TextTop = Color3.fromRGB(252, 232, 255),
+local TeleportList = {
+    "Lobby / Safe Zone",
+    "Nearest Generator",
+    "Exit Gate",
+    "Killer Spawn",
+    "Survivor Spawn",
 }
 
--- =========================================================
--- 2. REMOTE & WORLD HELPERS
--- =========================================================
-local RemoteCache = {}
-local function findRemote(keyword)
-	local cached = RemoteCache[keyword]
-	if cached and cached.Parent then
-		return cached
-	end
-	local lower = keyword:lower()
-	for _, container in ipairs({ ReplicatedStorage, Workspace }) do
-		for _, obj in ipairs(container:GetDescendants()) do
-			if (obj:IsA("RemoteEvent") or obj:IsA("RemoteFunction")) and obj.Name:lower():find(lower, 1, true) then
-				RemoteCache[keyword] = obj
-				return obj
-			end
-		end
-	end
-	return nil
+local SelectedTeleport = "Lobby / Safe Zone"
+
+-- ============================================================
+-- ROOT SCREEN GUI
+-- ============================================================
+local ScreenGui = Create("ScreenGui", {
+    Name = "ZedHubUI",
+    ResetOnSpawn = false,
+    ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
+}, ParentGui)
+
+-- ============================================================
+-- FLOATING MINIMIZE BUTTON
+-- ============================================================
+local MiniContainer = Create("Frame", {
+    Name = "ZedHubMini",
+    Size = UDim2.fromOffset(62, 62),
+    Position = UDim2.new(0, 20, 0.25, 0),
+    BackgroundTransparency = 1,
+    Visible = false,
+    ZIndex = 100,
+}, ScreenGui)
+
+local RainbowHalo = Create("Frame", {
+    Size = UDim2.fromScale(1, 1),
+    AnchorPoint = Vector2.new(0.5, 0.5),
+    Position = UDim2.fromScale(0.5, 0.5),
+    BackgroundColor3 = Color3.new(1, 1, 1),
+    BackgroundTransparency = 0.55,
+    ZIndex = 100,
+}, MiniContainer)
+Corner(RainbowHalo, 999)
+
+local HaloGrad = Create("UIGradient", {
+    Color = ColorSequence.new({
+        ColorSequenceKeypoint.new(0.00, Color3.fromRGB(255, 64, 129)),
+        ColorSequenceKeypoint.new(0.25, Color3.fromRGB(168, 85, 247)),
+        ColorSequenceKeypoint.new(0.50, Color3.fromRGB(56, 189, 248)),
+        ColorSequenceKeypoint.new(0.75, Color3.fromRGB(52, 211, 153)),
+        ColorSequenceKeypoint.new(1.00, Color3.fromRGB(255, 64, 129)),
+    })
+}, RainbowHalo)
+table.insert(RainbowGradients, HaloGrad)
+
+local MiniBtn = Create("TextButton", {
+    Size = UDim2.fromOffset(50, 50),
+    AnchorPoint = Vector2.new(0.5, 0.5),
+    Position = UDim2.fromScale(0.5, 0.5),
+    BackgroundColor3 = Color3.fromRGB(26, 10, 40),
+    BackgroundTransparency = 0.08,
+    Text = "",
+    AutoButtonColor = false,
+    ZIndex = 101,
+}, MiniContainer)
+Corner(MiniBtn, 999)
+
+local OuterRing = Create("Frame", {
+    Size = UDim2.fromOffset(42, 42),
+    AnchorPoint = Vector2.new(0.5, 0.5),
+    Position = UDim2.fromScale(0.5, 0.5),
+    BackgroundTransparency = 1,
+    ZIndex = 102,
+}, MiniBtn)
+Corner(OuterRing, 999)
+Stroke(OuterRing, Color3.fromRGB(192, 132, 252), 1.4, 0.25)
+
+local InnerRing = Create("Frame", {
+    Size = UDim2.fromOffset(36, 36),
+    AnchorPoint = Vector2.new(0.5, 0.5),
+    Position = UDim2.fromScale(0.5, 0.5),
+    BackgroundTransparency = 1,
+    ZIndex = 102,
+}, MiniBtn)
+Corner(InnerRing, 999)
+Stroke(InnerRing, Color3.fromRGB(147, 51, 234), 1.0, 0.4)
+
+Create("TextLabel", {
+    Size = UDim2.fromScale(1, 1),
+    BackgroundTransparency = 1,
+    Text = "Z",
+    TextColor3 = Color3.fromRGB(216, 140, 255),
+    TextSize = 26,
+    Font = Enum.Font.Bodoni,
+    TextStrokeColor3 = Color3.fromRGB(168, 85, 247),
+    TextStrokeTransparency = 0.6,
+    ZIndex = 103,
+}, MiniBtn)
+
+MakeDraggable(MiniBtn, MiniContainer)
+
+-- Main Window
+local MainFrame = Create("Frame", {
+    Name = "MainFrame",
+    Size = UDim2.fromOffset(600, 350),
+    Position = UDim2.fromScale(0.5, 0.5),
+    AnchorPoint = Vector2.new(0.5, 0.5),
+    BackgroundColor3 = Theme.BgMain,
+    BackgroundTransparency = 0.18,
+    ClipsDescendants = true,
+}, ScreenGui)
+Corner(MainFrame, 12)
+AddRainbowBorder(MainFrame, 2)
+
+-- Topbar
+local Topbar = Create("Frame", {
+    Size = UDim2.new(1, 0, 0, 42),
+    BackgroundColor3 = Theme.BgSidebar,
+    BackgroundTransparency = 0.2,
+    BorderSizePixel = 0,
+}, MainFrame)
+MakeDraggable(Topbar, MainFrame)
+
+Create("Frame", {
+    Size = UDim2.new(1, 0, 0, 1),
+    Position = UDim2.new(0, 0, 1, -1),
+    BackgroundColor3 = Theme.Border,
+    BackgroundTransparency = 0.4,
+    BorderSizePixel = 0,
+}, Topbar)
+
+Create("TextLabel", {
+    Size = UDim2.fromOffset(88, 42),
+    Position = UDim2.fromOffset(16, 0),
+    BackgroundTransparency = 1,
+    Text = "ZedHub",
+    TextColor3 = Theme.TextWhite,
+    TextSize = 18,
+    Font = Enum.Font.GothamBold,
+    TextXAlignment = Enum.TextXAlignment.Left,
+}, Topbar)
+
+local Badge = Create("Frame", {
+    Size = UDim2.fromOffset(118, 22),
+    Position = UDim2.fromOffset(96, 10),
+    BackgroundColor3 = Theme.BadgePurple,
+    BackgroundTransparency = 0.15,
+}, Topbar)
+Corner(Badge, 11)
+Create("TextLabel", {
+    Size = UDim2.fromScale(1, 1),
+    BackgroundTransparency = 1,
+    Text = "Violence District",
+    TextColor3 = Theme.TextWhite,
+    TextSize = 10,
+    Font = Enum.Font.GothamSemibold,
+}, Badge)
+
+local FpsPill = Create("Frame", {
+    Size = UDim2.fromOffset(64, 22),
+    Position = UDim2.new(1, -136, 0, 10),
+    BackgroundColor3 = Theme.BgCard,
+    BackgroundTransparency = 0.25,
+}, Topbar)
+Corner(FpsPill, 11)
+Stroke(FpsPill, Theme.Border, 1, 0.3)
+local FpsLabel = Create("TextLabel", {
+    Size = UDim2.fromScale(1, 1),
+    BackgroundTransparency = 1,
+    Text = "60 FPS",
+    TextColor3 = Color3.fromRGB(250, 204, 21),
+    TextSize = 11,
+    Font = Enum.Font.GothamBold,
+}, FpsPill)
+
+local MinBtn = Create("TextButton", {
+    Size = UDim2.fromOffset(26, 26),
+    Position = UDim2.new(1, -64, 0, 8),
+    BackgroundTransparency = 1,
+    Text = "–",
+    TextColor3 = Theme.TextWhite,
+    TextSize = 18,
+    Font = Enum.Font.GothamBold,
+}, Topbar)
+
+local CloseBtn = Create("TextButton", {
+    Size = UDim2.fromOffset(26, 26),
+    Position = UDim2.new(1, -34, 0, 8),
+    BackgroundTransparency = 1,
+    Text = "×",
+    TextColor3 = Theme.TextWhite,
+    TextSize = 20,
+    Font = Enum.Font.GothamBold,
+}, Topbar)
+
+-- Sidebar
+local Sidebar = Create("Frame", {
+    Size = UDim2.new(0, 122, 1, -42),
+    Position = UDim2.fromOffset(0, 42),
+    BackgroundColor3 = Theme.BgSidebar,
+    BackgroundTransparency = 0.25,
+    BorderSizePixel = 0,
+}, MainFrame)
+
+Create("Frame", {
+    Size = UDim2.new(0, 1, 1, 0),
+    Position = UDim2.new(1, -1, 0, 0),
+    BackgroundColor3 = Theme.Border,
+    BackgroundTransparency = 0.4,
+    BorderSizePixel = 0,
+}, Sidebar)
+
+local TabList = Create("Frame", {
+    Size = UDim2.new(1, 0, 1, -46),
+    Position = UDim2.fromOffset(0, 8),
+    BackgroundTransparency = 1,
+}, Sidebar)
+Create("UIListLayout", { Padding = UDim.new(0, 2), SortOrder = Enum.SortOrder.LayoutOrder }, TabList)
+
+local UserFooter = Create("Frame", {
+    Size = UDim2.new(1, 0, 0, 40),
+    Position = UDim2.new(0, 0, 1, -40),
+    BackgroundTransparency = 1,
+}, Sidebar)
+Create("Frame", {
+    Size = UDim2.new(1, 0, 0, 1),
+    BackgroundColor3 = Theme.Border,
+    BackgroundTransparency = 0.4,
+    BorderSizePixel = 0,
+}, UserFooter)
+local StatusDot = Create("Frame", {
+    Size = UDim2.fromOffset(8, 8),
+    Position = UDim2.fromOffset(12, 16),
+    BackgroundColor3 = Theme.Success,
+}, UserFooter)
+Corner(StatusDot, 4)
+Create("TextLabel", {
+    Size = UDim2.new(1, -30, 1, 0),
+    Position = UDim2.fromOffset(26, 0),
+    BackgroundTransparency = 1,
+    Text = LocalPlayer.Name,
+    TextColor3 = Theme.TextWhite,
+    TextSize = 11,
+    Font = Enum.Font.GothamSemibold,
+    TextXAlignment = Enum.TextXAlignment.Left,
+    TextTruncate = Enum.TextTruncate.AtEnd,
+}, UserFooter)
+
+-- Content Area
+local ContentArea = Create("Frame", {
+    Size = UDim2.new(1, -122, 1, -42),
+    Position = UDim2.fromOffset(122, 42),
+    BackgroundTransparency = 1,
+}, MainFrame)
+
+-- Backdrop & Side Pop-up
+local PopupBackdrop = Create("TextButton", {
+    Name = "DropdownBackdrop",
+    Size = UDim2.new(1, 0, 1, -42),
+    Position = UDim2.fromOffset(0, 42),
+    BackgroundTransparency = 1,
+    Text = "",
+    Visible = false,
+    ZIndex = 49,
+}, MainFrame)
+
+local PopupOverlay = Create("Frame", {
+    Name = "DropdownPopupOverlay",
+    Size = UDim2.new(0, 210, 1, -56),
+    Position = UDim2.new(1, -218, 0, 48),
+    BackgroundColor3 = Color3.fromRGB(28, 12, 42),
+    BackgroundTransparency = 0.22,
+    Visible = false,
+    ZIndex = 50,
+}, MainFrame)
+Corner(PopupOverlay, 10)
+AddRainbowBorder(PopupOverlay, 1.8)
+
+local PopupSearch = Create("TextBox", {
+    Size = UDim2.new(1, -16, 0, 30),
+    Position = UDim2.fromOffset(8, 8),
+    BackgroundColor3 = Color3.fromRGB(45, 20, 66),
+    BackgroundTransparency = 0.35,
+    PlaceholderText = "Search...",
+    PlaceholderColor3 = Color3.fromRGB(216, 196, 232),
+    Text = "",
+    TextColor3 = Color3.fromRGB(255, 255, 255),
+    TextSize = 12,
+    Font = Enum.Font.Gotham,
+    ClearTextOnFocus = false,
+    ZIndex = 51,
+}, PopupOverlay)
+Corner(PopupSearch, 6)
+Stroke(PopupSearch, Color3.fromRGB(168, 85, 247), 1, 0.5)
+
+local PopupScroll = Create("ScrollingFrame", {
+    Size = UDim2.new(1, -14, 1, -52),
+    Position = UDim2.fromOffset(7, 44),
+    BackgroundTransparency = 1,
+    BorderSizePixel = 0,
+    ScrollBarThickness = 3,
+    ScrollBarImageColor3 = Theme.Accent,
+    AutomaticCanvasSize = Enum.AutomaticSize.Y,
+    CanvasSize = UDim2.new(0, 0, 0, 0),
+    ZIndex = 51,
+}, PopupOverlay)
+Create("UIListLayout", { Padding = UDim.new(0, 4), SortOrder = Enum.SortOrder.LayoutOrder }, PopupScroll)
+
+local ActivePopupBtn = nil
+local PopupSearchConn = nil
+
+local function ClosePopup()
+    PopupOverlay.Visible = false
+    PopupBackdrop.Visible = false
+    ActivePopupBtn = nil
 end
 
-local function fireRem(keyword, ...)
-	local rem = findRemote(keyword)
-	if rem and rem:IsA("RemoteEvent") then
-		pcall(function() rem:FireServer(...) end)
-		return true
-	end
-	return false
-end
+PopupBackdrop.MouseButton1Click:Connect(ClosePopup)
 
-local function getCharacter(plr)
-	plr = plr or LocalPlayer
-	return plr.Character
-end
-
-local function getRoot(plr)
-	local c = getCharacter(plr)
-	return c and c:FindFirstChild("HumanoidRootPart")
-end
-
-local function getNearestTarget(maxDist)
-	maxDist = maxDist or 120
-	local myRoot = getRoot(LocalPlayer)
-	if not myRoot then return nil end
-
-	local best, bestDist = nil, maxDist
-	for _, plr in ipairs(Players:GetPlayers()) do
-		if plr ~= LocalPlayer then
-			local root = getRoot(plr)
-			local hum = plr.Character and plr.Character:FindFirstChildOfClass("Humanoid")
-			if root and hum and hum.Health > 0 then
-				local d = (root.Position - myRoot.Position).Magnitude
-				if d < bestDist then
-					bestDist = d
-					best = root
-				end
-			end
-		end
-	end
-	return best
-end
-
--- =========================================================
--- 3. SINGLE __NAMECALL HOOK (ANTI-FAIL + SILENT AIM + BLIND)
--- =========================================================
-local function installSingleHook()
-	if ZH._hookInstalled or not hookmetamethod then return end
-	ZH._hookInstalled = true
-
-	local oldNamecall
-	oldNamecall = hookmetamethod(game, "__namecall", function(self, ...)
-		local method = getnamecallmethod()
-		local flags = ZH.Flags
-
-		if method == "FireServer" or method == "InvokeServer" then
-			local name = tostring(self)
-			local lower = name:lower()
-
-			if flags.AntiFail and (
-				lower:find("falldamage") or lower:find("deactivatefromclient") or lower:find("powerdonedeactivating")
-			) then
-				return nil
-			end
-
-			if flags.AntiBlind and (lower:find("blind") or lower:find("flash")) then
-				return nil
-			end
-
-			local aimActive =
-				(flags.SilentAim_Twist and lower:find("twist"))
-				or (flags.SilentAim_Flashlight and lower:find("flashlight"))
-				or (flags.SilentAim_Veil and (lower:find("veil") or lower:find("spear")))
-
-			if aimActive then
-				local target = getNearestTarget(180)
-				if target then
-					local args = { ... }
-					for i = 1, #args do
-						if typeof(args[i]) == "Vector3" then
-							args[i] = target.Position
-							return oldNamecall(self, table.unpack(args))
-						elseif typeof(args[i]) == "CFrame" then
-							args[i] = CFrame.lookAt(args[i].Position, target.Position)
-							return oldNamecall(self, table.unpack(args))
-						end
-					end
-				end
-			end
-		end
-
-		return oldNamecall(self, ...)
-	end)
-end
-pcall(installSingleHook)
-
--- =========================================================
--- 4. PURPLE DAHLIA ESP, WEATHER, RADAR & HUD OVERLAYS
--- =========================================================
-local oldEsp = CoreGui:FindFirstChild("ZedHub_VD_ESP")
-if oldEsp then oldEsp:Destroy() end
-
-local ESPFolder = Instance.new("Folder")
-ESPFolder.Name = "ZedHub_VD_ESP"
-ESPFolder.Parent = CoreGui
-
-local ActiveHighlights = {}
-
-local function clearESP()
-	table.clear(ActiveHighlights)
-	for _, v in ipairs(ESPFolder:GetChildren()) do
-		v:Destroy()
-	end
-end
-
-local function styleDahliaLabel(bb, titleText, subText, outlineColor)
-	local frame = Instance.new("Frame")
-	frame.Size = UDim2.fromScale(1, 1)
-	frame.BackgroundColor3 = Color3.fromRGB(26, 10, 44)
-	frame.BackgroundTransparency = 0.35
-	frame.Parent = bb
-	Instance.new("UICorner", frame).CornerRadius = UDim.new(0, 6)
-
-	local stroke = Instance.new("UIStroke", frame)
-	stroke.Thickness = 1.2
-	stroke.Color = outlineColor or DahliaPalette.PlayerOutline
-
-	local grad = Instance.new("UIGradient", frame)
-	grad.Rotation = 90
-	grad.Color = ColorSequence.new({
-		ColorSequenceKeypoint.new(0, Color3.fromRGB(92, 28, 148)),
-		ColorSequenceKeypoint.new(1, Color3.fromRGB(32, 12, 54)),
-	})
-
-	local lbl = Instance.new("TextLabel")
-	lbl.Size = UDim2.fromScale(1, 1)
-	lbl.BackgroundTransparency = 1
-	lbl.TextWrapped = true
-	lbl.Font = Enum.Font.GothamBold
-	lbl.TextSize = 10
-	lbl.TextColor3 = DahliaPalette.TextTop
-	lbl.TextStrokeTransparency = 0.35
-	lbl.Text = subText and (titleText .. "\n" .. subText) or titleText
-	lbl.Parent = frame
-end
-
-local function refreshESP()
-	clearESP()
-	local flags = ZH.Flags
-	local myRoot = getRoot(LocalPlayer)
-
-	if flags.ESP_Players then
-		for _, plr in ipairs(Players:GetPlayers()) do
-			if plr ~= LocalPlayer and plr.Character then
-				local root = plr.Character:FindFirstChild("HumanoidRootPart")
-				if root then
-					local isKiller = tostring(plr.Team):lower():find("killer") ~= nil
-					local hl = Instance.new("Highlight")
-					hl.Adornee = plr.Character
-					hl.FillColor = isKiller and DahliaPalette.KillerFill or DahliaPalette.PlayerFill
-					hl.OutlineColor = isKiller and DahliaPalette.KillerOutline or DahliaPalette.PlayerOutline
-					hl.FillTransparency = 0.5
-					hl.OutlineTransparency = 0.1
-					hl.Parent = ESPFolder
-					table.insert(ActiveHighlights, hl)
-
-					local bb = Instance.new("BillboardGui")
-					bb.Size = UDim2.fromOffset(116, 32)
-					bb.StudsOffset = Vector3.new(0, 3.4, 0)
-					bb.AlwaysOnTop = true
-					bb.Adornee = root
-					bb.Parent = ESPFolder
-
-					local dist = myRoot and math.floor((root.Position - myRoot.Position).Magnitude) or 0
-					styleDahliaLabel(
-						bb,
-						plr.Name,
-						(isKiller and "KILLER • " or "SURV • ") .. dist .. "m",
-						isKiller and DahliaPalette.KillerOutline or DahliaPalette.PlayerOutline
-					)
-				end
-			end
-		end
-	end
-
-	if flags.ESP_Objects then
-		for _, obj in ipairs(Workspace:GetDescendants()) do
-			if obj:IsA("BasePart") then
-				local dist = myRoot and (obj.Position - myRoot.Position).Magnitude or 0
-				if dist <= 260 then
-					local n = obj.Name:lower()
-					local isHook = n:find("hook")
-					local isObj = n:find("generator") or n:find("pallet") or n:find("exit")
-					if isHook or isObj then
-						local box = Instance.new("BoxHandleAdornment")
-						box.Adornee = obj
-						box.Size = obj.Size + Vector3.new(0.25, 0.25, 0.25)
-						box.Color3 = isHook and DahliaPalette.Hazard or DahliaPalette.Objective
-						box.Transparency = 0.62
-						box.AlwaysOnTop = true
-						box.ZIndex = 2
-						box.Parent = ESPFolder
-					end
-				end
-			end
-		end
-	end
-end
-
-local function applyLightingState()
-	local f = ZH.Flags
-	Lighting.Brightness = f.Fullbright and 2.5 or LightingBackup.Brightness
-	Lighting.GlobalShadows = f.Fullbright and false or LightingBackup.GlobalShadows
-	Lighting.FogEnd = f.NoFog and 1e6 or LightingBackup.FogEnd
-
-	if f.WeatherPreset == "Purple Dahlia Night" then
-		Lighting.ClockTime = 0
-		Lighting.Ambient = Color3.fromRGB(125, 65, 185)
-	elseif f.WeatherPreset == "Crimson Dusk" then
-		Lighting.ClockTime = 18.2
-		Lighting.Ambient = Color3.fromRGB(170, 55, 95)
-	else
-		Lighting.ClockTime = LightingBackup.ClockTime
-		Lighting.Ambient = LightingBackup.Ambient
-	end
-end
-
-local oldHud = CoreGui:FindFirstChild("ZedHub_VD_HUD")
-if oldHud then oldHud:Destroy() end
-
-local HudGui = Instance.new("ScreenGui")
-HudGui.Name = "ZedHub_VD_HUD"
-HudGui.ResetOnSpawn = false
-HudGui.Parent = CoreGui
-
-local StatsLabel = Instance.new("TextLabel")
-StatsLabel.Size = UDim2.fromOffset(220, 28)
-StatsLabel.Position = UDim2.new(0.5, -110, 0, 8)
-StatsLabel.BackgroundColor3 = Color3.fromRGB(28, 12, 46)
-StatsLabel.BackgroundTransparency = 0.25
-StatsLabel.TextColor3 = Color3.fromRGB(245, 225, 255)
-StatsLabel.Font = Enum.Font.GothamBold
-StatsLabel.TextSize = 12
-StatsLabel.Visible = false
-StatsLabel.Parent = HudGui
-Instance.new("UICorner", StatsLabel).CornerRadius = UDim.new(0, 8)
-
-local ScanLabel = Instance.new("TextLabel")
-ScanLabel.Size = UDim2.fromOffset(220, 24)
-ScanLabel.Position = UDim2.new(0.5, -110, 0, 70)
-ScanLabel.BackgroundColor3 = Color3.fromRGB(44, 18, 72)
-ScanLabel.BackgroundTransparency = 0.25
-ScanLabel.TextColor3 = Color3.fromRGB(238, 206, 255)
-ScanLabel.Font = Enum.Font.GothamSemibold
-ScanLabel.TextSize = 11
-ScanLabel.Visible = false
-ScanLabel.Parent = HudGui
-Instance.new("UICorner", ScanLabel).CornerRadius = UDim.new(0, 8)
-
-local HookLabel = Instance.new("TextLabel")
-HookLabel.Size = UDim2.fromOffset(180, 26)
-HookLabel.Position = UDim2.new(0.5, -90, 0, 40)
-HookLabel.BackgroundColor3 = Color3.fromRGB(58, 16, 48)
-HookLabel.BackgroundTransparency = 0.25
-HookLabel.TextColor3 = Color3.fromRGB(255, 180, 225)
-HookLabel.Font = Enum.Font.GothamBold
-HookLabel.TextSize = 12
-HookLabel.Visible = false
-HookLabel.Parent = HudGui
-Instance.new("UICorner", HookLabel).CornerRadius = UDim.new(0, 8)
-
-local RadarFrame = Instance.new("Frame")
-RadarFrame.Size = UDim2.fromOffset(118, 118)
-RadarFrame.Position = UDim2.new(1, -132, 0, 14)
-RadarFrame.BackgroundColor3 = Color3.fromRGB(22, 10, 36)
-RadarFrame.BackgroundTransparency = 0.25
-RadarFrame.Visible = false
-RadarFrame.Parent = HudGui
-Instance.new("UICorner", RadarFrame).CornerRadius = UDim.new(1, 0)
-local rStroke = Instance.new("UIStroke", RadarFrame)
-rStroke.Color = Color3.fromRGB(190, 95, 255)
-rStroke.Thickness = 2
-
-local RadarDots = {}
-local function updateRadar()
-	RadarFrame.Visible = ZH.Flags.RadarEnabled
-	if not ZH.Flags.RadarEnabled then return end
-	local myRoot = getRoot(LocalPlayer)
-	if not myRoot then return end
-
-	for _, dot in pairs(RadarDots) do dot.Visible = false end
-	for i, plr in ipairs(Players:GetPlayers()) do
-		if plr ~= LocalPlayer then
-			local root = getRoot(plr)
-			if root then
-				local dot = RadarDots[i]
-				if not dot then
-					dot = Instance.new("Frame")
-					dot.Size = UDim2.fromOffset(6, 6)
-					dot.AnchorPoint = Vector2.new(0.5, 0.5)
-					dot.BackgroundColor3 = Color3.fromRGB(255, 95, 185)
-					dot.Parent = RadarFrame
-					Instance.new("UICorner", dot).CornerRadius = UDim.new(1, 0)
-					RadarDots[i] = dot
-				end
-				local rel = (root.Position - myRoot.Position) / 140
-				local x = math.clamp(rel.X, -0.44, 0.44)
-				local z = math.clamp(rel.Z, -0.44, 0.44)
-				dot.Position = UDim2.fromScale(0.5 + x, 0.5 + z)
-				dot.Visible = true
-			end
-		end
-	end
-end
-
--- =========================================================
--- 5. SURVIVOR, KILLER, AVATAR & UTILITY LOGIC
--- =========================================================
-local SavedAvatar = {}
-local HookCount = 0
-
-local function copyAvatar()
-	local char = getCharacter()
-	if not char then return end
-	table.clear(SavedAvatar)
-	for _, v in ipairs(char:GetChildren()) do
-		if v:IsA("Accessory") or v:IsA("Shirt") or v:IsA("Pants") then
-			table.insert(SavedAvatar, v:Clone())
-		end
-	end
-	local head = char:FindFirstChild("Head")
-	if head and not head:FindFirstChild("FakeCopiedHead") then
-		local marker = Instance.new("BoolValue")
-		marker.Name = "FakeCopiedHead"
-		marker.Parent = head
-	end
-	local target = getNearestTarget(300)
-	if target and target.Parent then
-		for _, v in ipairs(target.Parent:GetChildren()) do
-			if v:IsA("Accessory") or v:IsA("Shirt") or v:IsA("Pants") then
-				local ok, clone = pcall(function() return v:Clone() end)
-				if ok and clone then clone.Parent = char end
-			end
-		end
-	end
-end
-
-local function restoreAvatar()
-	local char = getCharacter()
-	if not char then return end
-	for _, v in ipairs(char:GetChildren()) do
-		if v:IsA("Accessory") or v:IsA("Shirt") or v:IsA("Pants") then
-			v:Destroy()
-		end
-	end
-	for _, v in ipairs(SavedAvatar) do
-		local clone = v:Clone()
-		clone.Parent = char
-	end
-	local head = char:FindFirstChild("Head")
-	if head and head:FindFirstChild("FakeCopiedHead") then
-		head.FakeCopiedHead:Destroy()
-	end
-end
-
-local function applyHitboxExpand()
-	local f = ZH.Flags
-	for _, plr in ipairs(Players:GetPlayers()) do
-		if plr ~= LocalPlayer and plr.Character then
-			local root = plr.Character:FindFirstChild("HumanoidRootPart")
-			if root then
-				if f.HitboxExpand then
-					root.Size = Vector3.new(f.HitboxSize, f.HitboxSize, f.HitboxSize)
-					root.Transparency = 0.75
-					root.CanCollide = false
-				else
-					root.Size = Vector3.new(2, 2, 1)
-					root.Transparency = 1
-				end
-			end
-		end
-	end
-end
-
-local function applyKorlessMorph(active)
-	local char = getCharacter()
-	local head = char and char:FindFirstChild("Head")
-	if not head then return end
-	head.Transparency = active and 1 or 0
-	for _, d in ipairs(head:GetDescendants()) do
-		if d:IsA("Decal") then
-			d.Transparency = active and 1 or 0
-		end
-	end
-end
-
-local function flingNearest()
-	local root = getRoot(LocalPlayer)
-	local target = getNearestTarget(60)
-	if not root or not target then return end
-	local orig = root.CFrame
-	local bv = Instance.new("BodyAngularVelocity")
-	bv.AngularVelocity = Vector3.new(0, 9999, 0)
-	bv.MaxTorque = Vector3.new(1e7, 1e7, 1e7)
-	bv.Parent = root
-	root.CFrame = target.CFrame
-	task.wait(0.25)
-	bv:Destroy()
-	root.CFrame = orig
-end
-
-local function scanAndTeleportSafe()
-	local root = getRoot(LocalPlayer)
-	if not root then return end
-	local genCount, palletCount = 0, 0
-	for _, obj in ipairs(Workspace:GetDescendants()) do
-		local n = obj.Name:lower()
-		if n:find("generator") then genCount += 1 end
-		if n:find("pallet") then palletCount += 1 end
-		if (n:find("exit") or n:find("gate") or n:find("safe")) and obj:IsA("BasePart") then
-			root.CFrame = obj.CFrame + Vector3.new(0, 4, 0)
-		end
-	end
-	ScanLabel.Visible = true
-	ScanLabel.Text = string.format("Scan: %d Gen | %d Pallet", genCount, palletCount)
-	task.delay(4, function()
-		if ScanLabel and ScanLabel.Parent then ScanLabel.Visible = false end
-	end)
-end
-
--- =========================================================
--- 6. RUNTIME LOOPS (LIGHTWEIGHT FOR DELTA MOBILE)
--- =========================================================
-local lastEspTick, lastHudTick, lastActionTick = 0, 0, 0
-
-trackConn("RenderStep", RunService.RenderStepped:Connect(function(dt)
-	Camera = Workspace.CurrentCamera or Camera
-	local f = ZH.Flags
-	local char = getCharacter()
-	local root = getRoot(LocalPlayer)
-	local hum = char and char:FindFirstChildOfClass("Humanoid")
-
-	if f.DahliaGlow and #ActiveHighlights > 0 then
-		local pulse = (math.sin(os.clock() * 4.5) + 1) * 0.5
-		local outTrans = 0.05 + (pulse * 0.55)
-		local fillTrans = 0.42 + (pulse * 0.25)
-		for _, hl in ipairs(ActiveHighlights) do
-			if hl and hl.Parent then
-				hl.OutlineTransparency = outTrans
-				hl.FillTransparency = fillTrans
-			end
-		end
-	end
-
-	if (f.AimLock or f.TargetLock) and root and Camera then
-		local target = getNearestTarget(160)
-		if target then
-			Camera.CFrame = CFrame.lookAt(Camera.CFrame.Position, target.Position)
-		end
-	end
-
-	if f.Moonwalk and hum and root and hum.MoveDirection.Magnitude > 0.05 then
-		root.CFrame = CFrame.lookAt(root.Position, root.Position - hum.MoveDirection)
-	end
-
-	if hum then
-		local baseSpeed = 16
-		if f.Perk_Flowstate then baseSpeed += 3 end
-		if f.Perk_AdrenalineRush then baseSpeed += 4 end
-		if f.Perk_PerfectLanding and hum.FloorMaterial == Enum.Material.Air then baseSpeed += 2 end
-		hum.WalkSpeed = baseSpeed
-	end
-
-	if char then
-		local head = char:FindFirstChild("Head")
-		if head then
-			local tag = head:FindFirstChildOfClass("BillboardGui")
-			if tag then tag.Enabled = not f.HideName end
-		end
-	end
-
-	if f.SpoofStats then
-		local ls = LocalPlayer:FindFirstChild("leaderstats")
-		if ls then
-			for _, stat in ipairs(ls:GetChildren()) do
-				if stat:IsA("IntValue") or stat:IsA("NumberValue") then
-					stat.Value = math.max(stat.Value, 9999)
-				end
-			end
-		end
-	end
-
-	local now = os.clock()
-	if now - lastHudTick >= 0.25 then
-		lastHudTick = now
-		StatsLabel.Visible = f.ShowPingFPS
-		if f.ShowPingFPS then
-			local fps = math.floor(1 / math.max(dt, 1 / 240))
-			local ping = 0
-			pcall(function() ping = math.floor(Stats.Network.ServerStatsItem["Data Ping"]:GetValue()) end)
-			StatsLabel.Text = string.format("FPS: %d  |  Ping: %d ms", fps, ping)
-		end
-
-		HookLabel.Visible = f.ShowHookCounter
-		if f.ShowHookCounter then
-			HookLabel.Text = string.format("Hooks Tracked: %d", HookCount)
-		end
-
-		updateRadar()
-	end
-
-	if now - lastEspTick >= 1.5 then
-		lastEspTick = now
-		if f.ESP_Players or f.ESP_Objects then refreshESP() else clearESP() end
-		applyHitboxExpand()
-	end
-
-	if now - lastActionTick >= 0.4 then
-		lastActionTick = now
-		if f.AutoVault then fireRem("Vault") end
-		if f.AutoPallet then fireRem("Pallet") end
-		if f.AutoParry or f.FakeParry then fireRem("Parry") end
-		if f.FakeGen then fireRem("FakeGen", true) end
-		if f.GenBypass then fireRem("Repair") end
-		if f.CureFlaskLaser then fireRem("Flask") end
-		if f.EmoteActive then fireRem("Emote") end
-		if f.AutoSkillcheck ~= "Off" then
-			fireRem("SkillCheck", f.AutoSkillcheck)
-		end
-		if f.AutoHook then
-			if fireRem("Hook") then HookCount += 1 end
-		end
-		if f.AutoKickGen then fireRem("Kick") end
-		if f.AutoDropPallets or f.KystKiller then
-			fireRem("DropPallet")
-			fireRem("Slash")
-		end
-	end
-end))
-
--- =========================================================
--- 7. PURPLE DAHLIA GLASS UI + FLOATING 'Z' MINIMIZE
--- =========================================================
-local function getGuiParent()
-	local ok, res = pcall(function() return gethui and gethui() or CoreGui end)
-	return (ok and res) or LocalPlayer:WaitForChild("PlayerGui")
-end
-
-local guiParent = getGuiParent()
-local oldGui = guiParent:FindFirstChild("ZedHub_VD_UI")
-if oldGui then oldGui:Destroy() end
-
-local ScreenGui = Instance.new("ScreenGui")
-ScreenGui.Name = "ZedHub_VD_UI"
-ScreenGui.ResetOnSpawn = false
-ScreenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
-ScreenGui.Parent = guiParent
-
-local MiniBtn = Instance.new("TextButton")
-MiniBtn.Size = UDim2.fromOffset(48, 48)
-MiniBtn.Position = UDim2.new(0, 14, 0.5, -24)
-MiniBtn.BackgroundColor3 = Color3.fromRGB(40, 16, 66)
-MiniBtn.BackgroundTransparency = 0.12
-MiniBtn.TextColor3 = Color3.fromRGB(248, 232, 255)
-MiniBtn.Text = "Z"
-MiniBtn.Font = Enum.Font.GothamBlack
-MiniBtn.TextSize = 20
-MiniBtn.Parent = ScreenGui
-Instance.new("UICorner", MiniBtn).CornerRadius = UDim.new(1, 0)
-local miniStroke = Instance.new("UIStroke", MiniBtn)
-miniStroke.Thickness = 2
-
-local Main = Instance.new("Frame")
-Main.Size = UDim2.fromOffset(560, 360)
-Main.Position = UDim2.new(0.5, -280, 0.5, -180)
-Main.BackgroundColor3 = Color3.fromRGB(22, 10, 36)
-Main.BackgroundTransparency = 0.18
-Main.BorderSizePixel = 0
-Main.Parent = ScreenGui
-Instance.new("UICorner", Main).CornerRadius = UDim.new(0, 14)
-local mainStroke = Instance.new("UIStroke", Main)
-mainStroke.Thickness = 2
-
-local rainbowRunning = true
-task.spawn(function()
-	local h = 0
-	while rainbowRunning and ScreenGui.Parent do
-		h = (h + 0.006) % 1
-		local c = Color3.fromHSV(h, 0.78, 1)
-		mainStroke.Color = c
-		miniStroke.Color = c
-		task.wait(0.05)
-	end
+MinBtn.MouseButton1Click:Connect(function()
+    ClosePopup()
+    MainFrame.Visible = false
+    MiniContainer.Visible = true
 end)
 
-local Header = Instance.new("Frame")
-Header.Size = UDim2.new(1, 0, 0, 42)
-Header.BackgroundColor3 = Color3.fromRGB(54, 22, 88)
-Header.BackgroundTransparency = 0.25
-Header.Parent = Main
-Instance.new("UICorner", Header).CornerRadius = UDim.new(0, 14)
-
-local Title = Instance.new("TextLabel")
-Title.Size = UDim2.new(1, -24, 1, 0)
-Title.Position = UDim2.fromOffset(14, 0)
-Title.BackgroundTransparency = 1
-Title.TextXAlignment = Enum.TextXAlignment.Left
-Title.TextColor3 = Color3.fromRGB(246, 232, 255)
-Title.Font = Enum.Font.GothamBold
-Title.TextSize = 13
-Title.Text = "ZEDHUB  •  Violence District Full (Purple Dahlia)"
-Title.Parent = Header
-
-local function makeDraggable(frame, handle)
-	local dragging, dragInput, dragStart, startPos
-	handle.InputBegan:Connect(function(input)
-		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-			dragging = true
-			dragStart = input.Position
-			startPos = frame.Position
-			input.Changed:Connect(function()
-				if input.UserInputState == Enum.UserInputState.End then dragging = false end
-			end)
-		end
-	end)
-	handle.InputChanged:Connect(function(input)
-		if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
-			dragInput = input
-		end
-	end)
-	trackConn("Drag_" .. frame.Name, UserInputService.InputChanged:Connect(function(input)
-		if dragging and input == dragInput then
-			local delta = input.Position - dragStart
-			frame.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y)
-		end
-	end))
-end
-
-makeDraggable(Main, Header)
-makeDraggable(MiniBtn, MiniBtn)
-MiniBtn.MouseButton1Click:Connect(function() Main.Visible = not Main.Visible end)
-
-local Sidebar = Instance.new("ScrollingFrame")
-Sidebar.Size = UDim2.new(0, 138, 1, -50)
-Sidebar.Position = UDim2.fromOffset(8, 46)
-Sidebar.BackgroundTransparency = 1
-Sidebar.ScrollBarThickness = 3
-Sidebar.Parent = Main
-Instance.new("UIListLayout", Sidebar).Padding = UDim.new(0, 6)
-
-local Content = Instance.new("ScrollingFrame")
-Content.Size = UDim2.new(1, -160, 1, -50)
-Content.Position = UDim2.fromOffset(152, 46)
-Content.BackgroundTransparency = 1
-Content.ScrollBarThickness = 4
-Content.Parent = Main
-local ContentLayout = Instance.new("UIListLayout", Content)
-ContentLayout.Padding = UDim.new(0, 6)
-ContentLayout:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(function()
-	Content.CanvasSize = UDim2.fromOffset(0, ContentLayout.AbsoluteContentSize.Y + 16)
+MiniBtn.MouseButton1Click:Connect(function()
+    MiniContainer.Visible = false
+    MainFrame.Visible = true
 end)
 
-local Pages, Refreshers = {}, {}
-local function refreshAllUI()
-	for _, fn in ipairs(Refreshers) do pcall(fn) end
-end
-
-ZH.API.SetFlag = function(flag, value)
-	ZH.Flags[flag] = value
-	if flag == "ESP_Players" or flag == "ESP_Objects" then
-		refreshESP()
-	elseif flag == "RadarEnabled" then
-		updateRadar()
-	elseif flag == "Fullbright" or flag == "NoFog" or flag == "WeatherPreset" then
-		applyLightingState()
-	elseif flag == "HitboxExpand" or flag == "HitboxSize" then
-		applyHitboxExpand()
-	elseif flag == "KorlessMorph" then
-		applyKorlessMorph(value)
-	elseif flag == "FakeGen" then
-		fireRem("FakeGen", value)
-	end
-	refreshAllUI()
-end
-
-ZH.API.Unload = function()
-	rainbowRunning = false
-	for k, conn in pairs(ZH.Connections) do
-		pcall(function() conn:Disconnect() end)
-		ZH.Connections[k] = nil
-	end
-	clearESP()
-	applyKorlessMorph(false)
-	Lighting.Brightness = LightingBackup.Brightness
-	Lighting.GlobalShadows = LightingBackup.GlobalShadows
-	Lighting.FogEnd = LightingBackup.FogEnd
-	Lighting.ClockTime = LightingBackup.ClockTime
-	Lighting.Ambient = LightingBackup.Ambient
-	if ScreenGui and ScreenGui.Parent then ScreenGui:Destroy() end
-	if HudGui and HudGui.Parent then HudGui:Destroy() end
-end
-
-local function createPage(name)
-	local page = Instance.new("Frame")
-	page.Size = UDim2.new(1, 0, 0, 0)
-	page.AutomaticSize = Enum.AutomaticSize.Y
-	page.BackgroundTransparency = 1
-	page.Visible = false
-	page.Parent = Content
-	Instance.new("UIListLayout", page).Padding = UDim.new(0, 6)
-	Pages[name] = page
-
-	local btn = Instance.new("TextButton")
-	btn.Size = UDim2.new(1, -4, 0, 34)
-	btn.BackgroundColor3 = Color3.fromRGB(64, 28, 104)
-	btn.BackgroundTransparency = 0.3
-	btn.TextColor3 = Color3.fromRGB(242, 224, 255)
-	btn.Font = Enum.Font.GothamSemibold
-	btn.TextSize = 12
-	btn.Text = name
-	btn.Parent = Sidebar
-	Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 8)
-	btn.MouseButton1Click:Connect(function()
-		for k, p in pairs(Pages) do p.Visible = (k == name) end
-	end)
-	return page
-end
-
-local function addSection(page, text)
-	local lbl = Instance.new("TextLabel")
-	lbl.Size = UDim2.new(1, -6, 0, 22)
-	lbl.BackgroundTransparency = 1
-	lbl.TextXAlignment = Enum.TextXAlignment.Left
-	lbl.TextColor3 = Color3.fromRGB(218, 155, 255)
-	lbl.Font = Enum.Font.GothamBold
-	lbl.TextSize = 12
-	lbl.Text = "— " .. text
-	lbl.Parent = page
-end
-
-local function addToggle(page, label, flag, cb)
-	local btn = Instance.new("TextButton")
-	btn.Size = UDim2.new(1, -6, 0, 32)
-	btn.Font = Enum.Font.Gotham
-	btn.TextSize = 12
-	btn.TextColor3 = Color3.fromRGB(246, 236, 255)
-	btn.Parent = page
-	Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 8)
-
-	local function refresh()
-		local v = ZH.Flags[flag]
-		btn.Text = string.format("%s : %s", label, v and "ON" or "OFF")
-		btn.BackgroundColor3 = v and Color3.fromRGB(128, 48, 188) or Color3.fromRGB(43, 21, 70)
-	end
-	refresh()
-	table.insert(Refreshers, refresh)
-
-	btn.MouseButton1Click:Connect(function()
-		local nextVal = not ZH.Flags[flag]
-		ZH.API.SetFlag(flag, nextVal)
-		if cb then pcall(cb, nextVal) end
-	end)
-end
-
-local function addCycle(page, label, flag, opts, cb)
-	local btn = Instance.new("TextButton")
-	btn.Size = UDim2.new(1, -6, 0, 32)
-	btn.BackgroundColor3 = Color3.fromRGB(54, 25, 88)
-	btn.Font = Enum.Font.Gotham
-	btn.TextSize = 12
-	btn.TextColor3 = Color3.fromRGB(246, 236, 255)
-	btn.Parent = page
-	Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 8)
-
-	local function refresh()
-		btn.Text = string.format("%s : %s", label, tostring(ZH.Flags[flag]))
-	end
-	refresh()
-	table.insert(Refreshers, refresh)
-
-	btn.MouseButton1Click:Connect(function()
-		local idx = 1
-		for i, v in ipairs(opts) do
-			if v == ZH.Flags[flag] then idx = (i % #opts) + 1 break end
-		end
-		local nextVal = opts[idx]
-		ZH.API.SetFlag(flag, nextVal)
-		if cb then pcall(cb, nextVal) end
-	end)
-end
-
-local function addButton(page, label, cb)
-	local btn = Instance.new("TextButton")
-	btn.Size = UDim2.new(1, -6, 0, 32)
-	btn.BackgroundColor3 = Color3.fromRGB(96, 38, 146)
-	btn.Font = Enum.Font.GothamSemibold
-	btn.TextSize = 12
-	btn.TextColor3 = Color3.fromRGB(255, 245, 255)
-	btn.Text = label
-	btn.Parent = page
-	Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 8)
-	btn.MouseButton1Click:Connect(function() pcall(cb) end)
-end
-
-local pDash = createPage("Dashboard")
-local pVis = createPage("Visual")
-local pMain = createPage("Main")
-local pAim = createPage("Aim")
-local pMap = createPage("Mapping")
-local pPlayer = createPage("Player")
-Pages["Dashboard"].Visible = true
-
-addSection(pDash, "HUD & State")
-addToggle(pDash, "Show Ping & FPS", "ShowPingFPS")
-addToggle(pDash, "Show Hook Counter", "ShowHookCounter")
-addButton(pDash, "Reset Default-Off Flags", function()
-	for _, k in ipairs(ZH.VD_DefaultOffFlags) do ZH.Flags[k] = false end
-	applyLightingState()
-	refreshESP()
-	applyHitboxExpand()
-	applyKorlessMorph(false)
-	refreshAllUI()
+CloseBtn.MouseButton1Click:Connect(function()
+    ScreenGui:Destroy()
 end)
-addButton(pDash, "Unload UI & Cleanup", ZH.API.Unload)
 
-addSection(pVis, "ESP (Purple Dahlia), Radar & Lighting")
-addToggle(pVis, "ESP Players", "ESP_Players", refreshESP)
-addToggle(pVis, "ESP Objects", "ESP_Objects", refreshESP)
-addToggle(pVis, "Dahlia Glow (Pulse)", "DahliaGlow")
-addToggle(pVis, "Radar GUI", "RadarEnabled", updateRadar)
-addToggle(pVis, "Fullbright", "Fullbright", applyLightingState)
-addToggle(pVis, "No Fog", "NoFog", applyLightingState)
-addCycle(pVis, "Weather Preset", "WeatherPreset", { "Default", "Purple Dahlia Night", "Crimson Dusk" }, applyLightingState)
-addToggle(pVis, "Anti Blind", "AntiBlind")
+-- Sistem Tab
+local Tabs = {}
+local function CreateTab(name, order)
+    local Btn = Create("TextButton", {
+        Size = UDim2.new(1, 0, 0, 32),
+        BackgroundColor3 = Theme.BgCard,
+        BackgroundTransparency = 1,
+        Text = "",
+        LayoutOrder = order,
+    }, TabList)
 
-addSection(pMain, "Survivor")
-addToggle(pMain, "Anti Fail", "AntiFail")
-addToggle(pMain, "Auto Vault", "AutoVault")
-addToggle(pMain, "Auto Pallet", "AutoPallet")
-addToggle(pMain, "Fake Parry", "FakeParry")
-addToggle(pMain, "Fake Gen (Key: V)", "FakeGen", function(v) fireRem("FakeGen", v) end)
-addToggle(pMain, "Gen Bypass", "GenBypass")
-addToggle(pMain, "Cure Flask Laser", "CureFlaskLaser")
-addSection(pMain, "Fake Perks")
-addToggle(pMain, "Flowstate", "Perk_Flowstate")
-addToggle(pMain, "Quick Recovery", "Perk_QuickRecovery")
-addToggle(pMain, "Perfect Landing", "Perk_PerfectLanding")
-addToggle(pMain, "Adrenaline Rush", "Perk_AdrenalineRush")
-addSection(pMain, "Killer")
-addToggle(pMain, "Auto Hook", "AutoHook")
-addToggle(pMain, "Auto Kick Generator", "AutoKickGen")
-addToggle(pMain, "Auto Drop All Pallets", "AutoDropPallets")
-addToggle(pMain, "Kyst Killer", "KystKiller")
-addButton(pMain, "Fling Nearest", flingNearest)
+    local Indicator = Create("Frame", {
+        Size = UDim2.new(0, 3, 0, 18),
+        Position = UDim2.fromOffset(0, 7),
+        BackgroundColor3 = Theme.Accent,
+        Visible = false,
+    }, Btn)
+    Corner(Indicator, 2)
 
-addSection(pAim, "Silent Aim & Combat")
-addToggle(pAim, "Silent Aim: Twist of Fate", "SilentAim_Twist")
-addToggle(pAim, "Silent Aim: Flashlight", "SilentAim_Flashlight")
-addToggle(pAim, "Silent Aim: Veil (Spear)", "SilentAim_Veil")
-addToggle(pAim, "Aim Lock (Key: B)", "AimLock")
-addToggle(pAim, "Auto Parry", "AutoParry")
-addCycle(pAim, "Auto Skillcheck", "AutoSkillcheck", { "Off", "Normal", "Perfect", "Instant" })
-addToggle(pAim, "Hitbox Expand", "HitboxExpand", applyHitboxExpand)
-addCycle(pAim, "Hitbox Size", "HitboxSize", { 6, 8, 12, 16 }, applyHitboxExpand)
+    local Label = Create("TextLabel", {
+        Size = UDim2.new(1, -18, 1, 0),
+        Position = UDim2.fromOffset(14, 0),
+        BackgroundTransparency = 1,
+        Text = name,
+        TextColor3 = Theme.TextMuted,
+        TextSize = 12,
+        Font = Enum.Font.GothamMedium,
+        TextXAlignment = Enum.TextXAlignment.Left,
+    }, Btn)
 
-addSection(pMap, "Map & Scan")
-addButton(pMap, "Scan Generators / Pallets & Safe TP", scanAndTeleportSafe)
+    local Page = Create("ScrollingFrame", {
+        Size = UDim2.new(1, -16, 1, -14),
+        Position = UDim2.fromOffset(8, 7),
+        BackgroundTransparency = 1,
+        BorderSizePixel = 0,
+        ScrollBarThickness = 3,
+        ScrollBarImageColor3 = Theme.Accent,
+        CanvasSize = UDim2.new(0, 0, 0, 0),
+        AutomaticCanvasSize = Enum.AutomaticSize.Y,
+        Visible = false,
+    }, ContentArea)
 
-addSection(pPlayer, "Movement & Avatar")
-addToggle(pPlayer, "Moonwalk", "Moonwalk")
-addToggle(pPlayer, "Target Lock", "TargetLock")
-addToggle(pPlayer, "Spoof Stats", "SpoofStats")
-addToggle(pPlayer, "Hide Name", "HideName")
-addToggle(pPlayer, "Korless Morph", "KorlessMorph", applyKorlessMorph)
-addToggle(pPlayer, "Emote", "EmoteActive")
-addButton(pPlayer, "Copy Avatar", copyAvatar)
-addButton(pPlayer, "Restore Avatar", restoreAvatar)
+    Create("UIListLayout", { Padding = UDim.new(0, 8), SortOrder = Enum.SortOrder.LayoutOrder }, Page)
+    Create("UIPadding", { PaddingRight = UDim.new(0, 6), PaddingBottom = UDim.new(0, 8) }, Page)
 
--- =========================================================
--- 8. KEYBIND DISPATCHER (NO COLLISION)
--- =========================================================
-trackConn("InputBegan", UserInputService.InputBegan:Connect(function(input, gp)
-	if gp then return end
-	if input.KeyCode == ZH.Flags.AimLockKey then
-		ZH.API.SetFlag("AimLock", not ZH.Flags.AimLock)
-	elseif input.KeyCode == ZH.Flags.FakeGenKey then
-		ZH.API.SetFlag("FakeGen", not ZH.Flags.FakeGen)
-	end
-end))
+    Tabs[name] = { Btn = Btn, Label = Label, Indicator = Indicator, Page = Page }
+
+    local function Select()
+        ClosePopup()
+        for _, t in pairs(Tabs) do
+            t.Page.Visible = false
+            t.Indicator.Visible = false
+            t.Label.TextColor3 = Theme.TextMuted
+            t.Btn.BackgroundTransparency = 1
+        end
+        Page.Visible = true
+        Indicator.Visible = true
+        Label.TextColor3 = Theme.TextWhite
+        Btn.BackgroundTransparency = 0.45
+    end
+
+    Btn.MouseButton1Click:Connect(Select)
+    return Page, Select
+end
+
+-- Komponen UI
+local function CreateAccordion(parent, title, defaultOpen)
+    local Wrapper = Create("Frame", {
+        Size = UDim2.new(1, 0, 0, 0),
+        AutomaticSize = Enum.AutomaticSize.Y,
+        BackgroundColor3 = Theme.BgCard,
+        BackgroundTransparency = 0.35,
+    }, parent)
+    Corner(Wrapper, 8)
+    Stroke(Wrapper, Theme.Border, 1, 0.35)
+    Create("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder }, Wrapper)
+
+    local Header = Create("TextButton", {
+        Size = UDim2.new(1, 0, 0, 34),
+        BackgroundTransparency = 1,
+        Text = "",
+        LayoutOrder = 1,
+    }, Wrapper)
+
+    Create("TextLabel", {
+        Size = UDim2.new(1, -36, 1, 0),
+        Position = UDim2.fromOffset(12, 0),
+        BackgroundTransparency = 1,
+        Text = title,
+        TextColor3 = Theme.TextWhite,
+        TextSize = 13,
+        Font = Enum.Font.GothamBold,
+        TextXAlignment = Enum.TextXAlignment.Left,
+    }, Header)
+
+    local Arrow = Create("TextLabel", {
+        Size = UDim2.fromOffset(24, 34),
+        Position = UDim2.new(1, -28, 0, 0),
+        BackgroundTransparency = 1,
+        Text = defaultOpen and "v" or ">",
+        TextColor3 = Theme.AccentGlow,
+        TextSize = 12,
+        Font = Enum.Font.GothamBold,
+    }, Header)
+
+    local Body = Create("Frame", {
+        Size = UDim2.new(1, 0, 0, 0),
+        AutomaticSize = Enum.AutomaticSize.Y,
+        BackgroundTransparency = 1,
+        Visible = defaultOpen or false,
+        LayoutOrder = 2,
+    }, Wrapper)
+
+    Create("UIListLayout", { Padding = UDim.new(0, 7), SortOrder = Enum.SortOrder.LayoutOrder }, Body)
+    Create("UIPadding", { PaddingLeft = UDim.new(0, 12), PaddingRight = UDim.new(0, 12), PaddingTop = UDim.new(0, 2), PaddingBottom = UDim.new(0, 10) }, Body)
+
+    Header.MouseButton1Click:Connect(function()
+        Body.Visible = not Body.Visible
+        Arrow.Text = Body.Visible and "v" or ">"
+    end)
+
+    return Body
+end
+
+local function AddToggle(parent, text, default, callback)
+    local Row = Create("Frame", { Size = UDim2.new(1, 0, 0, 26), BackgroundTransparency = 1 }, parent)
+    Create("TextLabel", {
+        Size = UDim2.new(1, -50, 1, 0),
+        BackgroundTransparency = 1,
+        Text = text,
+        TextColor3 = Theme.TextWhite,
+        TextSize = 12,
+        Font = Enum.Font.Gotham,
+        TextXAlignment = Enum.TextXAlignment.Left,
+    }, Row)
+
+    local state = default or false
+    local Switch = Create("TextButton", {
+        Size = UDim2.fromOffset(40, 20),
+        Position = UDim2.new(1, -40, 0.5, -10),
+        BackgroundColor3 = state and Theme.Accent or Theme.ToggleOff,
+        Text = "",
+    }, Row)
+    Corner(Switch, 10)
+
+    local Knob = Create("Frame", {
+        Size = UDim2.fromOffset(14, 14),
+        Position = state and UDim2.fromOffset(23, 3) or UDim2.fromOffset(3, 3),
+        BackgroundColor3 = Theme.TextWhite,
+    }, Switch)
+    Corner(Knob, 7)
+
+    Switch.MouseButton1Click:Connect(function()
+        state = not state
+        TweenService:Create(Switch, TweenInfo.new(0.15), { BackgroundColor3 = state and Theme.Accent or Theme.ToggleOff }):Play()
+        TweenService:Create(Knob, TweenInfo.new(0.15), { Position = state and UDim2.fromOffset(23, 3) or UDim2.fromOffset(3, 3) }):Play()
+        if callback then callback(state) end
+    end)
+end
+
+local function AddButton(parent, labelText, btnText, isPrimary, callback)
+    local Row = Create("Frame", { Size = UDim2.new(1, 0, 0, 30), BackgroundTransparency = 1 }, parent)
+    Create("TextLabel", {
+        Size = UDim2.new(0.55, 0, 1, 0),
+        BackgroundTransparency = 1,
+        Text = labelText,
+        TextColor3 = Theme.TextWhite,
+        TextSize = 12,
+        Font = Enum.Font.Gotham,
+        TextXAlignment = Enum.TextXAlignment.Left,
+    }, Row)
+
+    local Btn = Create("TextButton", {
+        Size = UDim2.new(0.42, 0, 0, 26),
+        Position = UDim2.new(0.58, 0, 0.5, -13),
+        BackgroundColor3 = isPrimary and Theme.Accent or Theme.BgInput,
+        BackgroundTransparency = isPrimary and 0.1 or 0.3,
+        Text = btnText,
+        TextColor3 = Theme.TextWhite,
+        TextSize = 12,
+        Font = Enum.Font.GothamBold,
+    }, Row)
+    Corner(Btn, 6)
+    if not isPrimary then Stroke(Btn, Theme.Border, 1, 0.3) end
+
+    Btn.MouseButton1Click:Connect(function()
+        if callback then callback() end
+    end)
+end
+
+local function AddInput(parent, labelText, placeholder, defaultVal, callback)
+    local Row = Create("Frame", { Size = UDim2.new(1, 0, 0, 28), BackgroundTransparency = 1 }, parent)
+    Create("TextLabel", {
+        Size = UDim2.new(0.55, 0, 1, 0),
+        BackgroundTransparency = 1,
+        Text = labelText,
+        TextColor3 = Theme.TextWhite,
+        TextSize = 12,
+        Font = Enum.Font.Gotham,
+        TextXAlignment = Enum.TextXAlignment.Left,
+    }, Row)
+
+    local Box = Create("TextBox", {
+        Size = UDim2.new(0.42, 0, 0, 24),
+        Position = UDim2.new(0.58, 0, 0.5, -12),
+        BackgroundColor3 = Theme.BgInput,
+        BackgroundTransparency = 0.25,
+        PlaceholderText = placeholder or "",
+        PlaceholderColor3 = Theme.TextMuted,
+        Text = defaultVal or "",
+        TextColor3 = Theme.TextWhite,
+        TextSize = 12,
+        Font = Enum.Font.GothamMedium,
+        ClearTextOnFocus = false,
+    }, Row)
+    Corner(Box, 6)
+    Stroke(Box, Theme.Border, 1, 0.35)
+
+    Box.FocusLost:Connect(function()
+        if callback then callback(Box.Text) end
+    end)
+end
+
+local function AddDropdown(parent, labelText, options, defaultText, callback, multiSelect)
+    local Row = Create("Frame", {
+        Size = UDim2.new(1, 0, 0, 28),
+        BackgroundTransparency = 1,
+    }, parent)
+
+    Create("TextLabel", {
+        Size = UDim2.new(0.55, 0, 1, 0),
+        BackgroundTransparency = 1,
+        Text = labelText,
+        TextColor3 = Theme.TextWhite,
+        TextSize = 12,
+        Font = Enum.Font.Gotham,
+        TextXAlignment = Enum.TextXAlignment.Left,
+    }, Row)
+
+    local DropBtn = Create("TextButton", {
+        Size = UDim2.new(0.42, 0, 0, 24),
+        Position = UDim2.new(0.58, 0, 0.5, -12),
+        BackgroundColor3 = Theme.BgInput,
+        BackgroundTransparency = 0.25,
+        Text = (defaultText or "Select") .. "  >",
+        TextColor3 = Theme.TextWhite,
+        TextSize = 11,
+        Font = Enum.Font.GothamMedium,
+        TextTruncate = Enum.TextTruncate.AtEnd,
+    }, Row)
+    Corner(DropBtn, 6)
+    Stroke(DropBtn, Theme.Border, 1, 0.35)
+
+    local selectedMap = {}
+
+    local function OpenPopup()
+        if PopupOverlay.Visible and ActivePopupBtn == DropBtn then
+            ClosePopup()
+            return
+        end
+
+        ActivePopupBtn = DropBtn
+        PopupBackdrop.Visible = true
+        PopupOverlay.Visible = true
+        PopupSearch.Text = ""
+
+        for _, child in ipairs(PopupScroll:GetChildren()) do
+            if child:IsA("TextButton") then
+                child:Destroy()
+            end
+        end
+
+        local itemButtons = {}
+        for _, opt in ipairs(options) do
+            local isSel = selectedMap[opt] == true
+            local ItemBtn = Create("TextButton", {
+                Size = UDim2.new(1, -4, 0, 28),
+                BackgroundColor3 = Color3.fromRGB(126, 34, 206),
+                BackgroundTransparency = isSel and 0.45 or 0.85,
+                Text = (isSel and "  [x] " or "  [ ] ") .. opt,
+                TextColor3 = Color3.fromRGB(255, 255, 255),
+                TextSize = 12,
+                Font = Enum.Font.Gotham,
+                TextXAlignment = Enum.TextXAlignment.Left,
+                ZIndex = 52,
+            }, PopupScroll)
+            Corner(ItemBtn, 6)
+
+            ItemBtn.MouseButton1Click:Connect(function()
+                if multiSelect then
+                    selectedMap[opt] = not selectedMap[opt]
+                    local nowSel = selectedMap[opt]
+                    ItemBtn.Text = (nowSel and "  [x] " or "  [ ] ") .. opt
+                    ItemBtn.BackgroundTransparency = nowSel and 0.45 or 0.85
+
+                    local chosen = {}
+                    for k, v in pairs(selectedMap) do
+                        if v then table.insert(chosen, k) end
+                    end
+                    DropBtn.Text = (#chosen > 0 and table.concat(chosen, ", ") or (defaultText or "Select")) .. "  >"
+                    if callback then callback(chosen) end
+                else
+                    selectedMap = { [opt] = true }
+                    DropBtn.Text = opt .. "  >"
+                    ClosePopup()
+                    if callback then callback(opt) end
+                end
+            end)
+
+            table.insert(itemButtons, { btn = ItemBtn, lower = opt:lower() })
+        end
+
+        if PopupSearchConn then PopupSearchConn:Disconnect() end
+        PopupSearchConn = PopupSearch:GetPropertyChangedSignal("Text"):Connect(function()
+            local q = PopupSearch.Text:lower()
+            for _, item in ipairs(itemButtons) do
+                item.btn.Visible = (q == "" or item.lower:find(q, 1, true) ~= nil)
+            end
+        end)
+    end
+
+    DropBtn.MouseButton1Click:Connect(OpenPopup)
+end
+
+-- ============================================================
+-- TABS: VIOLENCE DISTRICT
+-- ============================================================
+local InfoPage, SelectInfo = CreateTab("Info", 1)
+local SurvivorPage = CreateTab("Survivor", 2)
+local KillerPage = CreateTab("Killer", 3)
+local VisualsPage = CreateTab("Visuals", 4)
+local TeleportPage = CreateTab("Teleport", 5)
+local SettingsPage = CreateTab("Settings", 6)
+local ConfigPage = CreateTab("Config", 7)
+
+-- 1. INFO
+local WelcomeCard = Create("Frame", {
+    Size = UDim2.new(1, 0, 0, 68),
+    BackgroundColor3 = Theme.BgCard,
+    BackgroundTransparency = 0.35,
+}, InfoPage)
+Corner(WelcomeCard, 8)
+Stroke(WelcomeCard, Theme.Border, 1, 0.35)
+
+Create("TextLabel", {
+    Size = UDim2.new(1, -24, 0, 24),
+    Position = UDim2.fromOffset(14, 12),
+    BackgroundTransparency = 1,
+    Text = "Welcome to ZedHub, " .. LocalPlayer.Name .. "!",
+    TextColor3 = Theme.TextWhite,
+    TextSize = 16,
+    Font = Enum.Font.GothamBold,
+    TextXAlignment = Enum.TextXAlignment.Left,
+}, WelcomeCard)
+
+Create("TextLabel", {
+    Size = UDim2.new(1, -24, 0, 18),
+    Position = UDim2.fromOffset(14, 38),
+    BackgroundTransparency = 1,
+    Text = "Violence District UI ready — connect remotes in Survivor & Killer.",
+    TextColor3 = Theme.TextMuted,
+    TextSize = 11,
+    Font = Enum.Font.Gotham,
+    TextXAlignment = Enum.TextXAlignment.Left,
+}, WelcomeCard)
+
+Create("TextLabel", {
+    Size = UDim2.new(1, 0, 0, 20),
+    BackgroundTransparency = 1,
+    Text = "  SYSTEM STATUS",
+    TextColor3 = Theme.AccentGlow,
+    TextSize = 11,
+    Font = Enum.Font.GothamBold,
+    TextXAlignment = Enum.TextXAlignment.Left,
+}, InfoPage)
+
+local StatusGrid = Create("Frame", { Size = UDim2.new(1, 0, 0, 120), BackgroundTransparency = 1 }, InfoPage)
+Create("UIGridLayout", { CellSize = UDim2.new(0.49, 0, 0, 54), CellPadding = UDim2.new(0.02, 0, 0, 8) }, StatusGrid)
+
+local function AddStatusCard(title, val)
+    local Card = Create("Frame", { BackgroundColor3 = Theme.BgCard, BackgroundTransparency = 0.35 }, StatusGrid)
+    Corner(Card, 8)
+    Stroke(Card, Theme.Border, 1, 0.35)
+    Create("TextLabel", {
+        Size = UDim2.new(1, -16, 0, 16),
+        Position = UDim2.fromOffset(12, 9),
+        BackgroundTransparency = 1,
+        Text = title,
+        TextColor3 = Theme.TextMuted,
+        TextSize = 10,
+        Font = Enum.Font.GothamBold,
+        TextXAlignment = Enum.TextXAlignment.Left,
+    }, Card)
+    local ValLabel = Create("TextLabel", {
+        Size = UDim2.new(1, -16, 0, 20),
+        Position = UDim2.fromOffset(12, 26),
+        BackgroundTransparency = 1,
+        Text = val,
+        TextColor3 = Theme.TextWhite,
+        TextSize = 13,
+        Font = Enum.Font.GothamBold,
+        TextXAlignment = Enum.TextXAlignment.Left,
+    }, Card)
+    return ValLabel
+end
+
+local execName = (identifyexecutor and identifyexecutor()) or "Delta"
+AddStatusCard("EXECUTOR DETECTED", execName)
+AddStatusCard("GAME TARGET", "Violence District")
+local UptimeLabel = AddStatusCard("SESSION UPTIME", "00:00:00")
+local PingLabel = AddStatusCard("PING TIME", "0 ms")
+
+-- 2. SURVIVOR
+local SurvSec = CreateAccordion(SurvivorPage, "Generator & Survival", true)
+AddToggle(SurvSec, "Auto Repair Generator", false, function(state)
+    States.AutoRepairGen = state
+end)
+AddToggle(SurvSec, "Auto Perfect Skill Check", false, function(state)
+    States.AutoSkillCheck = state
+end)
+AddToggle(SurvSec, "Auto Escape / Open Exit Gate", false, function(state)
+    States.AutoEscapeGate = state
+end)
+AddDropdown(SurvSec, "Target Filter", TargetList, "All Generators", function(list)
+    States.SelectedTargets = list
+end, true)
+
+local AssistSec = CreateAccordion(SurvivorPage, "Team Assist & Parry", true)
+AddToggle(AssistSec, "Auto Heal / Revive Teammate", false, function(state)
+    States.AutoHealTeammate = state
+end)
+AddToggle(AssistSec, "Auto Parry Killer", false, function(state)
+    States.AutoParry = state
+end)
+
+-- 3. KILLER
+local KillerSec = CreateAccordion(KillerPage, "Combat & Hunting", true)
+AddToggle(KillerSec, "Auto Attack Nearest Survivor", false, function(state)
+    States.AutoAttack = state
+end)
+AddToggle(KillerSec, "Kill Aura", false, function(state)
+    States.KillAura = state
+end)
+AddInput(KillerSec, "Attack Range (Studs)", "12", "12", function(val)
+    States.AttackRange = tonumber(val) or 12
+end)
+AddToggle(KillerSec, "Auto Pick Up Downed Survivor", false, function(state)
+    States.AutoPickUp = state
+end)
+AddToggle(KillerSec, "No Stun / Anti Pallet", false, function(state)
+    States.NoStun = state
+end)
+
+-- 4. VISUALS (ESP)
+local EspSec = CreateAccordion(VisualsPage, "ESP & Highlights", true)
+AddToggle(EspSec, "ESP Survivors", false, function(state)
+    States.EspSurvivor = state
+end)
+AddToggle(EspSec, "ESP Killer", false, function(state)
+    States.EspKiller = state
+end)
+AddToggle(EspSec, "ESP Generators", false, function(state)
+    States.EspGenerator = state
+end)
+AddToggle(EspSec, "ESP Exit Gates", false, function(state)
+    States.EspExitGate = state
+end)
+AddToggle(EspSec, "ESP Pallets / Windows", false, function(state)
+    States.EspPallet = state
+end)
+AddToggle(EspSec, "Fullbright (No Fog)", false, function(state)
+    States.Fullbright = state
+end)
+
+-- 5. TELEPORT
+local TpSec = CreateAccordion(TeleportPage, "Map Teleports", true)
+AddDropdown(TpSec, "Select Location", TeleportList, "Lobby / Safe Zone", function(opt)
+    SelectedTeleport = opt
+end, false)
+AddButton(TpSec, "Teleport to Selected", "Teleport", true, function()
+    -- Isi logika CFrame teleport sesuai SelectedTeleport
+end)
+AddButton(TpSec, "Teleport to Safe Zone", "Safe Zone", false, function()
+    -- Isi CFrame Safe Zone
+end)
+
+-- 6. SETTINGS
+local CharSec = CreateAccordion(SettingsPage, "Character & Utilities", true)
+AddInput(CharSec, "Walk Speed", "16", "16", function(val)
+    States.WalkSpeed = tonumber(val) or 16
+    local char = LocalPlayer.Character
+    local hum = char and char:FindFirstChildOfClass("Humanoid")
+    if hum then hum.WalkSpeed = States.WalkSpeed end
+end)
+AddInput(CharSec, "Jump Power", "50", "50", function(val)
+    States.JumpPower = tonumber(val) or 50
+    local char = LocalPlayer.Character
+    local hum = char and char:FindFirstChildOfClass("Humanoid")
+    if hum then
+        hum.UseJumpPower = true
+        hum.JumpPower = States.JumpPower
+    end
+end)
+AddToggle(CharSec, "Infinite Stamina", false, function(state)
+    States.InfiniteStamina = state
+end)
+AddToggle(CharSec, "No Clip Through Walls", false, function(state)
+    States.NoClip = state
+end)
+AddToggle(CharSec, "Anti-AFK Idle Protection", true, function(state)
+    States.AntiAFK = state
+end)
+
+local PerfSec = CreateAccordion(SettingsPage, "Performance & Display", false)
+AddToggle(PerfSec, "FPS Optimization Booster", false)
+AddToggle(PerfSec, "Black Screen (CPU Saver)", false)
+
+-- 7. CONFIG
+local CfgSec = CreateAccordion(ConfigPage, "Configuration Profiles", true)
+AddButton(CfgSec, "Save Active Configuration", "Save", true)
+AddButton(CfgSec, "Reload Saved Configuration", "Reload", false)
+
+SelectInfo()
+
+-- Animasi Rainbow Border + Live Stats (FPS, Uptime, Ping)
+local startTime = os.clock()
+local frameCount, lastTick, rot = 0, os.clock(), 0
+
+RunService.RenderStepped:Connect(function(dt)
+    rot = (rot + dt * 75) % 360
+    for _, grad in ipairs(RainbowGradients) do
+        grad.Rotation = rot
+    end
+
+    frameCount += 1
+    local now = os.clock()
+    if now - lastTick >= 0.5 then
+        FpsLabel.Text = tostring(math.floor(frameCount / (now - lastTick))) .. " FPS"
+        frameCount = 0
+        lastTick = now
+
+        local elapsed = math.floor(now - startTime)
+        UptimeLabel.Text = string.format("%02d:%02d:%02d", math.floor(elapsed / 3600), math.floor((elapsed % 3600) / 60), elapsed % 60)
+
+        local ping = 0
+        pcall(function()
+            ping = math.floor(Stats.Network.ServerStatsItem["Data Ping"]:GetValue())
+        end)
+        PingLabel.Text = tostring(ping) .. " ms"
+    end
+end)
