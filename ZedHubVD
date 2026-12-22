@@ -2,7 +2,7 @@
     ZedHub UI - Violence District
     Theme: Purple Dahlia Transparent (Glass) + Animated Rainbow Border
     Side Pop-up Dropdown (Click Outside to Close) + Floating Serif "Z" Minimize Button
-    Mobile Delta Ready + Accurate Event-Driven ESP V2 + Cached Survivor Item Icons
+    Mobile Delta Ready + Accurate Event-Driven ESP V2 + Pallet Status + Hooked Status + Item Icons
 ]]
 
 local Players = game:GetService("Players")
@@ -151,19 +151,19 @@ local States = {
 }
 
 -- ============================================================
--- ESP V2 ENGINE (Violence District Accurate + Purple Dahlia + Item Icons)
+-- ESP V2 ENGINE (Violence District + Pallet + Di Hook + Item Icons)
 -- ============================================================
 local ESP_Folder = Create("Folder", { Name = "ZedHub_ESP_Cache" }, ParentGui)
 local ESP_Colors = {
     Survivor    = Color3.fromRGB(168, 85, 247),  -- Purple Dahlia Accent
-    Killer      = Color3.fromRGB(255, 0, 128),   -- Magenta Neon (mencolok)
+    Killer      = Color3.fromRGB(255, 0, 128),   -- Magenta Neon
     Spectator   = Color3.fromRGB(216, 196, 232), -- Lilac Muted
     Generator   = Color3.fromRGB(0, 170, 255),
     Hook        = Color3.fromRGB(255, 65, 65),
     Gate        = Color3.fromRGB(255, 225, 0),
     Window      = Color3.fromRGB(255, 255, 255),
     Palletwrong = Color3.fromRGB(255, 140, 0),
-    SCPZombie   = Color3.fromRGB(126, 34, 206),  -- Deep Purple
+    SCPZombie   = Color3.fromRGB(126, 34, 206),
 }
 
 local ESP_Objects = {}
@@ -269,6 +269,65 @@ local function GetGeneratorLabel(model)
     if kickcount > 0 then table.insert(parts, "K:" .. kickcount) end
 
     return table.concat(parts, " "), Color3.fromHSV(math.clamp((pct / 100) * 0.33, 0, 0.33), 1, 1)
+end
+
+-- ============================================================
+-- HELPER PALLET & HOOKED SURVIVOR
+-- ============================================================
+local function IsPalletDestroyed(model)
+    if not model or not model.Parent then return true end
+    local ok, destroyed = pcall(function() return model:GetAttribute("Destroyed") end)
+    if ok and destroyed == true then return true end
+    return model:FindFirstChildWhichIsA("BasePart", true) == nil
+end
+
+local function GetPalletLabel(model)
+    if IsPalletDestroyed(model) then
+        return "Pallet (destroyed)", Color3.fromRGB(160, 160, 160)
+    end
+
+    local okDrop, dropped = pcall(function() return model:GetAttribute("Dropped") end)
+    local okDown, down = pcall(function() return model:GetAttribute("Down") end)
+    local okState, state = pcall(function() return model:GetAttribute("State") end)
+    local stateStr = okState and tostring(state):lower() or ""
+
+    if stateStr:find("slide") then
+        return "Pallet (slide)", Color3.fromRGB(250, 204, 21)
+    elseif (okDrop and dropped == true) or (okDown and down == true) or stateStr:find("drop") or stateStr:find("down") then
+        return "Pallet (down)", Color3.fromRGB(255, 95, 65)
+    end
+
+    local slidePt = model:FindFirstChild("PalletPointSlide", true)
+    if slidePt and slidePt:IsA("BasePart") and slidePt.Transparency < 1 then
+        return "Pallet (down)", Color3.fromRGB(255, 95, 65)
+    end
+
+    return "Pallet", ESP_Colors.Palletwrong
+end
+
+local function IsSurvivorHooked(plr)
+    if not plr or not plr.Character then return false end
+    local char = plr.Character
+
+    for _, attr in ipairs({"Hooked", "IsHooked", "OnHook", "BeingHooked"}) do
+        local ok1, v1 = pcall(function() return char:GetAttribute(attr) end)
+        local ok2, v2 = pcall(function() return plr:GetAttribute(attr) end)
+        if (ok1 and v1 == true) or (ok2 and v2 == true) then
+            return true
+        end
+    end
+
+    local root = char:FindFirstChild("HumanoidRootPart")
+    if root then
+        for hookModel, hookPart in pairs(WorldReg.Hook) do
+            if hookModel and hookModel.Parent and ValidPart(hookPart) then
+                if (root.Position - hookPart.Position).Magnitude <= 4.5 then
+                    return true
+                end
+            end
+        end
+    end
+    return false
 end
 
 local function ClearESP(inst)
@@ -1087,7 +1146,7 @@ Create("TextLabel", {
     Size = UDim2.new(1, -24, 0, 18),
     Position = UDim2.fromOffset(14, 38),
     BackgroundTransparency = 1,
-    Text = "Violence District UI + ESP V2 + Item Icons aktif.",
+    Text = "Violence District UI + ESP V2 (Pallet, Di Hook, Items) aktif.",
     TextColor3 = Theme.TextMuted,
     TextSize = 11,
     Font = Enum.Font.Gotham,
@@ -1275,7 +1334,7 @@ task.spawn(function()
     while ESP_Running and ScreenGui.Parent do
         local active = {}
 
-        -- 1. Player ESP (Purple Dahlia + Role Team + Item Icons)
+        -- 1. Player ESP (Purple Dahlia + Role Team + Status Di Hook + Item Icons)
         if States.ESP_Survivor or States.ESP_Killer or States.ESP_Spectator then
             for _, plr in ipairs(Players:GetPlayers()) do
                 if plr ~= LocalPlayer and plr.Character then
@@ -1285,14 +1344,22 @@ task.spawn(function()
                         or (role == "Spectator" and States.ESP_Spectator)
                     if enabled then
                         local head = plr.Character:FindFirstChild("Head") or plr.Character:FindFirstChild("HumanoidRootPart")
+                        local label = plr.Name .. " (" .. role .. ")"
+                        local col = ESP_Colors[role]
+
+                        if role == "Survivor" and IsSurvivorHooked(plr) then
+                            label = plr.Name .. " (Di Hook)"
+                            col = Color3.fromRGB(255, 50, 50)
+                        end
+
                         active[plr.Character] = true
-                        ApplyESP(plr.Character, head, ESP_Colors[role], plr.Name .. " (" .. role .. ")", States.ESP_Nametags, States.ESP_Distance, true, plr)
+                        ApplyESP(plr.Character, head, col, label, States.ESP_Nametags, States.ESP_Distance, true, plr)
                     end
                 end
             end
         end
 
-        -- 2. World ESP (Pakai Registry Ringan)
+        -- 2. World ESP (Registry Ringan + Status Pallet)
         local catMap = {
             Generator   = States.ESP_Generator,
             Hook        = States.ESP_Hook,
@@ -1305,14 +1372,19 @@ task.spawn(function()
             if isOn then
                 for model, part in pairs(WorldReg[cat]) do
                     if model and model.Parent and ValidPart(part) then
-                        local txt, col = cat, ESP_Colors[cat]
-                        if cat == "Generator" then
-                            txt, col = GetGeneratorLabel(model)
-                        elseif cat == "Palletwrong" then
-                            txt = "Pallet"
+                        if cat == "Palletwrong" and IsPalletDestroyed(model) then
+                            ClearESP(model)
+                            WorldReg[cat][model] = nil
+                        else
+                            local txt, col = cat, ESP_Colors[cat]
+                            if cat == "Generator" then
+                                txt, col = GetGeneratorLabel(model)
+                            elseif cat == "Palletwrong" then
+                                txt, col = GetPalletLabel(model)
+                            end
+                            active[model] = true
+                            ApplyESP(model, part, col, txt, States.ESP_Nametags, States.ESP_Distance, false, nil)
                         end
-                        active[model] = true
-                        ApplyESP(model, part, col, txt, States.ESP_Nametags, States.ESP_Distance, false, nil)
                     else
                         WorldReg[cat][model] = nil
                     end
