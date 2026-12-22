@@ -2,7 +2,7 @@
     ZedHub UI - Violence District
     Theme: Purple Dahlia Transparent (Glass) + Animated Rainbow Border
     Side Pop-up Dropdown (Click Outside to Close) + Floating Serif "Z" Minimize Button
-    Mobile Delta Ready + Accurate Event-Driven ESP V2 + Pallet Status + Hooked/Knocked Status + Item Icons
+    Mobile Delta Ready + Accurate Event-Driven ESP V2 + Pallet Fix + Hooked/Knocked Status + Item Icons
 ]]
 
 local Players = game:GetService("Players")
@@ -448,24 +448,78 @@ local function ApplyESP(adornee, tagPart, color, labelText, showTag, showDist, i
     end
 end
 
-local ValidCats = { Generator = true, Hook = true, Gate = true, Window = true, Palletwrong = true }
-local function RegisterWorldObj(obj)
-    if not obj or not obj:IsA("Model") then return end
-    local cat = ValidCats[obj.Name] and obj.Name or nil
+-- ============================================================
+-- WORLD REGISTRY (Event-Driven + BasePart Late-Load + Map/Map1)
+-- ============================================================
+local ValidCats = {
+    Generator = "Generator",
+    Hook = "Hook",
+    Gate = "Gate",
+    Window = "Window",
+    Palletwrong = "Palletwrong",
+    Pallet = "Palletwrong",
+}
+
+local function TryRegisterModel(model)
+    if not model or not model:IsA("Model") then return end
+    local cat = ValidCats[model.Name]
     if not cat then
-        local lower = obj.Name:lower()
-        if lower:find("scp") or lower:find("zombie") then cat = "SCPZombie" end
+        local lower = model.Name:lower()
+        if lower:find("scp") or lower:find("zombie") then
+            cat = "SCPZombie"
+        elseif lower:find("pallet") then
+            cat = "Palletwrong"
+        end
     end
-    if cat and not WorldReg[cat][obj] then
-        local part = PickWorldPart(obj, cat)
+    if cat and not WorldReg[cat][model] then
+        local part = PickWorldPart(model, cat)
         if ValidPart(part) then
-            WorldReg[cat][obj] = part
+            WorldReg[cat][model] = part
         end
     end
 end
 
-for _, obj in ipairs(workspace:GetDescendants()) do RegisterWorldObj(obj) end
-local DescAddedConn = workspace.DescendantAdded:Connect(RegisterWorldObj)
+local function RegisterWorldObj(obj)
+    if not obj or not obj.Parent then return end
+    if obj:IsA("Model") then
+        TryRegisterModel(obj)
+    elseif obj:IsA("BasePart") then
+        local parent = obj.Parent
+        while parent and parent ~= workspace do
+            if parent:IsA("Model") then
+                TryRegisterModel(parent)
+                if ValidCats[parent.Name] or parent.Name:lower():find("pallet") then
+                    break
+                end
+            end
+            parent = parent.Parent
+        end
+    end
+end
+
+local function ScanMapRoots()
+    local roots = {}
+    local m1 = workspace:FindFirstChild("Map")
+    local m2 = workspace:FindFirstChild("Map1")
+    if m1 then table.insert(roots, m1) end
+    if m2 then table.insert(roots, m2) end
+    if #roots == 0 then table.insert(roots, workspace) end
+
+    for _, root in ipairs(roots) do
+        for _, obj in ipairs(root:GetDescendants()) do
+            RegisterWorldObj(obj)
+        end
+    end
+end
+
+ScanMapRoots()
+local DescAddedConn = workspace.DescendantAdded:Connect(function(obj)
+    RegisterWorldObj(obj)
+    if obj:IsA("Folder") and (obj.Name == "Map" or obj.Name == "Map1") then
+        task.delay(0.5, ScanMapRoots)
+    end
+end)
+
 local DescRemovedConn = workspace.DescendantRemoving:Connect(function(obj)
     for _, tbl in pairs(WorldReg) do
         if tbl[obj] then
@@ -1158,7 +1212,7 @@ Create("TextLabel", {
     Size = UDim2.new(1, -24, 0, 18),
     Position = UDim2.fromOffset(14, 38),
     BackgroundTransparency = 1,
-    Text = "Violence District UI + ESP V2 (Pallet, Di Hook, Knock, Items) aktif.",
+    Text = "Violence District UI + ESP V2 (Pallet Fix, Di Hook, Knock, Items) aktif.",
     TextColor3 = Theme.TextMuted,
     TextSize = 11,
     Font = Enum.Font.Gotham,
