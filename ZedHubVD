@@ -1,5 +1,5 @@
 --[[
-    ZedHub UI - Violence District (Full Fixed + PalletDropEvent Reflex)
+    ZedHub UI - Violence District (Full Fixed + PalletDropEvent Reflex + 5 Modules Integrated)
     Theme: Purple Dahlia Transparent (Glass) + Animated Rainbow Border
     Side Pop-up Dropdown (Click Outside to Close) + Floating Serif "Z" Minimize Button
     Mobile Delta Ready + ESP V2 + Pallet Fix + Hook Counter + No Fog + Fullbright + Weather Themes + Auto Parry (Anti-Lock + Aggressive) + Swift Vault + Auto Skillcheck + Pallet Reflex Stun + Camera Engine
@@ -17,6 +17,7 @@ local Stats = game:GetService("Stats")
 
 local LocalPlayer = Players.LocalPlayer
 local ParentGui = (gethui and gethui()) or game:GetService("CoreGui") or LocalPlayer:WaitForChild("PlayerGui")
+local isMobile = UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled
 
 if ParentGui:FindFirstChild("ZedHubUI") then
     ParentGui.ZedHubUI:Destroy()
@@ -151,6 +152,16 @@ local States = {
     AntiFall = false, NoClip = false, Moonwalk = false,
     Invisible = false, AntiAFK = true,
     Emote = "None", SpoofStats = false, StreamerMode = false,
+}
+
+local GenBypass = {
+    Enabled = false,
+    Cache = {},
+    CacheTimer = 0,
+    Processed = {},
+    HotkeyCode = Enum.KeyCode.G,
+    UI = nil,
+    Button = nil,
 }
 
 local function GetRole(plr)
@@ -400,82 +411,6 @@ local function VD_ApplyWeather(themeName)
             end
         end
         pe.Parent = anchor
-
-        if themeName == "Heavy Rain (Storm)" then
-            local nearRain = Instance.new("ParticleEmitter")
-            nearRain.Name = "VD_WeatherRainNearEmitter"
-            nearRain.Enabled = true
-            nearRain.Texture = "rbxasset://textures/particles/sparkles_main.dds"
-            nearRain.Color = ColorSequence.new(Color3.fromRGB(230, 240, 255))
-            nearRain.Transparency = NumberSequence.new(0)
-            nearRain.Size = NumberSequence.new(1.65)
-            nearRain.Squash = NumberSequence.new(20)
-            nearRain.Rate = 1800
-            nearRain.Speed = NumberRange.new(70, 95)
-            nearRain.Lifetime = NumberRange.new(0.75, 1.05)
-            nearRain.EmissionDirection = Enum.NormalId.Bottom
-            nearRain.Acceleration = Vector3.new(-24, -90, 0)
-            nearRain.SpreadAngle = Vector2.new(2, 2)
-            nearRain.LockedToPart = false
-            nearRain.ZOffset = 6
-            nearRain.LightEmission = 1
-            pcall(function() nearRain.Shape = Enum.ParticleEmitterShape.Box end)
-            pcall(function() nearRain.ShapeStyle = Enum.ParticleEmitterShapeStyle.Volume end)
-            nearRain.Parent = anchor
-
-            local rainSheet = Instance.new("ParticleEmitter")
-            rainSheet.Name = "VD_WeatherRainSheetEmitter"
-            rainSheet.Enabled = true
-            rainSheet.Texture = "rbxasset://textures/particles/smoke_main.dds"
-            rainSheet.Color = ColorSequence.new(Color3.fromRGB(170, 195, 225))
-            rainSheet.Transparency = NumberSequence.new(0.45)
-            rainSheet.Size = NumberSequence.new(3.2)
-            rainSheet.Squash = NumberSequence.new(7)
-            rainSheet.Rate = 650
-            rainSheet.Speed = NumberRange.new(45, 65)
-            rainSheet.Lifetime = NumberRange.new(1.0, 1.5)
-            rainSheet.EmissionDirection = Enum.NormalId.Bottom
-            rainSheet.Acceleration = Vector3.new(-14, -55, 0)
-            rainSheet.SpreadAngle = Vector2.new(8, 8)
-            rainSheet.LockedToPart = false
-            rainSheet.ZOffset = 3
-            rainSheet.LightEmission = 0.35
-            pcall(function() rainSheet.Shape = Enum.ParticleEmitterShape.Box end)
-            pcall(function() rainSheet.ShapeStyle = Enum.ParticleEmitterShapeStyle.Volume end)
-            rainSheet.Parent = anchor
-        elseif themeName == "Autumn (Musim Gugur)" then
-            local bigLeaves = Instance.new("ParticleEmitter")
-            bigLeaves.Name = "VD_WeatherAutumnBigLeavesEmitter"
-            bigLeaves.Enabled = true
-            bigLeaves.Texture = "rbxasset://textures/particles/sparkles_main.dds"
-            bigLeaves.Color = ColorSequence.new({
-                ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 205, 55)),
-                ColorSequenceKeypoint.new(0.35, Color3.fromRGB(230, 95, 25)),
-                ColorSequenceKeypoint.new(0.7, Color3.fromRGB(165, 65, 20)),
-                ColorSequenceKeypoint.new(1, Color3.fromRGB(110, 40, 8))
-            })
-            bigLeaves.Transparency = NumberSequence.new(0)
-            bigLeaves.Size = NumberSequence.new({
-                NumberSequenceKeypoint.new(0, 2.4),
-                NumberSequenceKeypoint.new(0.5, 3.1),
-                NumberSequenceKeypoint.new(1, 1.8)
-            })
-            bigLeaves.Squash = NumberSequence.new(4.5)
-            bigLeaves.Rate = 150
-            bigLeaves.Speed = NumberRange.new(5, 10)
-            bigLeaves.Lifetime = NumberRange.new(8, 12)
-            bigLeaves.EmissionDirection = Enum.NormalId.Bottom
-            bigLeaves.Rotation = NumberRange.new(0, 360)
-            bigLeaves.RotSpeed = NumberRange.new(-280, 280)
-            bigLeaves.Acceleration = Vector3.new(24, -5, 10)
-            bigLeaves.SpreadAngle = Vector2.new(45, 45)
-            bigLeaves.LockedToPart = false
-            bigLeaves.ZOffset = 5
-            bigLeaves.LightEmission = 0.65
-            pcall(function() bigLeaves.Shape = Enum.ParticleEmitterShape.Box end)
-            pcall(function() bigLeaves.ShapeStyle = Enum.ParticleEmitterShapeStyle.Volume end)
-            bigLeaves.Parent = anchor
-        end
 
         anchor.Parent = workspace
         getgenv().VD_ParticleAnchor = anchor
@@ -1256,6 +1191,682 @@ local DescRemovedConn = workspace.DescendantRemoving:Connect(function(obj)
 end)
 
 -- ============================================================
+-- 5 INTEGRATED MODULES: FAKE GEN, FAKE PARRY, ANTI KNOCK, AUTO DODGE SPEAR, BYPASS GEN
+-- ============================================================
+
+-- [1] FAKE GEN
+getgenv().KYS_FakeGenTrack = nil
+local FakeGenData = {
+    UI = nil,
+    Button = nil,
+    DragLocked = false,
+    Dragging = false,
+    DragStart = nil,
+    DragStartPos = nil,
+    InputConn = nil,
+}
+
+local function SetFakeGenButtonState(active)
+    if not FakeGenData.Button then return end
+    FakeGenData.Button.BackgroundColor3 = active
+        and Color3.fromRGB(80, 180, 100)
+        or Color3.fromRGB(20, 30, 0)
+end
+
+local function SyncFakeGenVisibility()
+    if FakeGenData.Button then
+        FakeGenData.Button.Visible = (States.FakeGenerator == true)
+    end
+    if not States.FakeGenerator and getgenv().KYS_FakeGenTrack then
+        pcall(function() getgenv().KYS_FakeGenTrack:Stop() end)
+        getgenv().KYS_FakeGenTrack = nil
+        SetFakeGenButtonState(false)
+    end
+end
+
+function VD_ToggleFakeGen()
+    if not States.FakeGenerator then
+        SyncFakeGenVisibility()
+        return
+    end
+    if getgenv().KYS_FakeGenTrack then
+        pcall(function() getgenv().KYS_FakeGenTrack:Stop() end)
+        getgenv().KYS_FakeGenTrack = nil
+        SetFakeGenButtonState(false)
+        return
+    end
+    pcall(function()
+        local char = LocalPlayer.Character
+        local hum = char and char:FindFirstChildOfClass("Humanoid")
+        if not hum then return end
+        local animator = hum:FindFirstChildOfClass("Animator") or Instance.new("Animator", hum)
+        local anim = Instance.new("Animation")
+        anim.AnimationId = "rbxassetid://83160743983246"
+        local track = animator:LoadAnimation(anim)
+        track.Looped = true
+        track.Priority = Enum.AnimationPriority.Action
+        track:Play()
+        getgenv().KYS_FakeGenTrack = track
+        SetFakeGenButtonState(true)
+    end)
+end
+
+local function setupFakeGenBtn()
+    local gui = LocalPlayer:WaitForChild("PlayerGui")
+    local oldUI = gui:FindFirstChild("FakeGenUI")
+    if oldUI then oldUI:Destroy() end
+    if FakeGenData.InputConn then
+        FakeGenData.InputConn:Disconnect()
+        FakeGenData.InputConn = nil
+    end
+
+    local screenGui = Instance.new("ScreenGui")
+    screenGui.Name = "FakeGenUI"
+    screenGui.ResetOnSpawn = false
+    screenGui.IgnoreGuiInset = true
+    screenGui.Parent = gui
+
+    local btn = Instance.new("ImageButton")
+    btn.Name = "FakeGenButton"
+    btn.Size = UDim2.new(0, 60, 0, 60)
+    btn.Position = UDim2.new(0.4, 0, 0.75, 0)
+    btn.AnchorPoint = Vector2.new(0.5, 0.5)
+    btn.BackgroundColor3 = Color3.fromRGB(20, 30, 0)
+    btn.BackgroundTransparency = 0.15
+    btn.AutoButtonColor = true
+    btn.Visible = States.FakeGenerator == true
+    btn.ZIndex = 10
+    btn.Parent = screenGui
+
+    Instance.new("UICorner", btn).CornerRadius = UDim.new(1, 0)
+    local stroke = Instance.new("UIStroke", btn)
+    stroke.Color = Color3.fromRGB(150, 255, 70)
+    stroke.Thickness = 2
+    stroke.Transparency = 0.2
+
+    local lbl = Instance.new("TextLabel", btn)
+    lbl.Size = UDim2.new(1, 0, 1, 0)
+    lbl.BackgroundTransparency = 1
+    lbl.Text = "FAKE\nGEN"
+    lbl.TextColor3 = Color3.fromRGB(200, 255, 150)
+    lbl.TextScaled = true
+    lbl.Font = Enum.Font.GothamBlack
+    lbl.ZIndex = 11
+
+    btn.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+            if FakeGenData.DragLocked then return end
+            FakeGenData.Dragging = true
+            FakeGenData.DragStart = input.Position
+            FakeGenData.DragStartPos = btn.Position
+        end
+    end)
+
+    FakeGenData.InputConn = UserInputService.InputChanged:Connect(function(input)
+        if FakeGenData.Dragging and not FakeGenData.DragLocked
+            and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+            local delta = input.Position - FakeGenData.DragStart
+            btn.Position = UDim2.new(
+                FakeGenData.DragStartPos.X.Scale, FakeGenData.DragStartPos.X.Offset + delta.X,
+                FakeGenData.DragStartPos.Y.Scale, FakeGenData.DragStartPos.Y.Offset + delta.Y
+            )
+        end
+    end)
+
+    btn.InputEnded:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+            FakeGenData.Dragging = false
+        end
+    end)
+
+    btn.MouseButton1Click:Connect(VD_ToggleFakeGen)
+
+    FakeGenData.UI = screenGui
+    FakeGenData.Button = btn
+end
+
+-- [2] FAKE PARRY
+local FakeParryAnimations = {
+    Enten = "rbxassetid://127096285501517",
+    Stopwatch = "rbxassetid://81793464499285",
+    Fih = "rbxassetid://123307242865945",
+    BloodShield = "rbxassetid://75939529748815",
+}
+getgenv().KYS_FakeParryTrack = nil
+
+local FakeParryData = {
+    UI = nil,
+    Button = nil,
+    DragLocked = false,
+    Dragging = false,
+    DragStart = nil,
+    DragStartPos = nil,
+    InputConn = nil,
+}
+
+function VD_PlayFakeParry()
+    pcall(function()
+        local char = LocalPlayer.Character
+        local hum = char and char:FindFirstChildOfClass("Humanoid")
+        if not hum then return end
+        local animator = hum:FindFirstChildOfClass("Animator") or Instance.new("Animator", hum)
+        if getgenv().KYS_FakeParryTrack then
+            pcall(function() getgenv().KYS_FakeParryTrack:Stop() end)
+            getgenv().KYS_FakeParryTrack = nil
+        end
+        local anim = Instance.new("Animation")
+        anim.AnimationId = FakeParryAnimations[States.FakeParryType] or FakeParryAnimations.Enten
+        local track = animator:LoadAnimation(anim)
+        track.Priority = Enum.AnimationPriority.Action
+        track:Play()
+        getgenv().KYS_FakeParryTrack = track
+    end)
+end
+
+local function SyncFakeParryVisibility()
+    if FakeParryData.Button then
+        FakeParryData.Button.Visible = (States.FakeParryEnabled == true)
+    end
+end
+
+local function setupFakeParryBtn()
+    local gui = LocalPlayer:WaitForChild("PlayerGui")
+    local oldUI = gui:FindFirstChild("FakeParryUI")
+    if oldUI then oldUI:Destroy() end
+    if FakeParryData.InputConn then
+        FakeParryData.InputConn:Disconnect()
+        FakeParryData.InputConn = nil
+    end
+
+    local screenGui = Instance.new("ScreenGui")
+    screenGui.Name = "FakeParryUI"
+    screenGui.ResetOnSpawn = false
+    screenGui.IgnoreGuiInset = true
+    screenGui.Parent = gui
+
+    local btn = Instance.new("ImageButton")
+    btn.Name = "FakeParryButton"
+    btn.Size = UDim2.new(0, 60, 0, 60)
+    btn.Position = UDim2.new(0.3, 0, 0.75, 0)
+    btn.AnchorPoint = Vector2.new(0.5, 0.5)
+    btn.BackgroundColor3 = Color3.fromRGB(20, 0, 30)
+    btn.BackgroundTransparency = 0.15
+    btn.AutoButtonColor = true
+    btn.Visible = States.FakeParryEnabled == true
+    btn.ZIndex = 10
+    btn.Parent = screenGui
+
+    Instance.new("UICorner", btn).CornerRadius = UDim.new(1, 0)
+    local stroke = Instance.new("UIStroke", btn)
+    stroke.Color = Color3.fromRGB(150, 70, 255)
+    stroke.Thickness = 2
+    stroke.Transparency = 0.2
+
+    local lbl = Instance.new("TextLabel", btn)
+    lbl.Size = UDim2.new(1, 0, 1, 0)
+    lbl.BackgroundTransparency = 1
+    lbl.Text = "FAKE\nPARRY"
+    lbl.TextColor3 = Color3.fromRGB(200, 150, 255)
+    lbl.TextScaled = true
+    lbl.Font = Enum.Font.GothamBlack
+    lbl.ZIndex = 11
+
+    btn.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+            if FakeParryData.DragLocked then return end
+            FakeParryData.Dragging = true
+            FakeParryData.DragStart = input.Position
+            FakeParryData.DragStartPos = btn.Position
+        end
+    end)
+
+    FakeParryData.InputConn = UserInputService.InputChanged:Connect(function(input)
+        if FakeParryData.Dragging and not FakeParryData.DragLocked
+            and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+            local delta = input.Position - FakeParryData.DragStart
+            btn.Position = UDim2.new(
+                FakeParryData.DragStartPos.X.Scale, FakeParryData.DragStartPos.X.Offset + delta.X,
+                FakeGenData and FakeParryData.DragStartPos.Y.Scale or 0.75, FakeParryData.DragStartPos.Y.Offset + delta.Y
+            )
+        end
+    end)
+
+    btn.InputEnded:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+            FakeParryData.Dragging = false
+        end
+    end)
+
+    btn.MouseButton1Click:Connect(VD_PlayFakeParry)
+
+    FakeParryData.UI = screenGui
+    FakeParryData.Button = btn
+end
+
+-- [3] ANTI KNOCK
+local function VD_GetGameValue(parent, name)
+    if not parent then return nil end
+    local attr = parent:GetAttribute(name)
+    if attr ~= nil then return attr end
+    local obj = parent:FindFirstChild(name)
+    if obj and obj:IsA("ValueBase") then return obj.Value end
+    return nil
+end
+
+local function VD_IsStatusActive(val)
+    if val == true then return true end
+    if type(val) == "number" and val > 0 then return true end
+    if type(val) == "string" then
+        local l = val:lower()
+        return l == "true" or l:find("knock") ~= nil or l:find("carry") ~= nil or l:find("grab") ~= nil
+    end
+    return false
+end
+
+function VD_RunAntiKnock()
+    if not States.AntiKnock or GetRole(LocalPlayer) ~= "Survivor" then return end
+    local char = LocalPlayer.Character
+    local hum = char and char:FindFirstChildOfClass("Humanoid")
+    local root = char and char:FindFirstChild("HumanoidRootPart")
+    if not char or not hum then return end
+
+    local isKnocked = VD_IsStatusActive(VD_GetGameValue(char, "Knocked"))
+        or VD_IsStatusActive(VD_GetGameValue(char, "IsKnocked"))
+    local isCarried = VD_IsStatusActive(VD_GetGameValue(char, "Carried"))
+        or VD_IsStatusActive(VD_GetGameValue(char, "IsCarried"))
+        or VD_IsStatusActive(VD_GetGameValue(char, "Grabbed"))
+
+    if not isKnocked and not isCarried then return end
+    local now = os.clock()
+    if States._LastAntiKnock and now - States._LastAntiKnock < 0.3 then return end
+    States._LastAntiKnock = now
+
+    for _, flag in ipairs({ "Knocked", "IsKnocked", "Carried", "IsCarried", "Grabbed", "Ragdolled", "Captured", "Disabled" }) do
+        pcall(function()
+            if char:GetAttribute(flag) ~= nil then char:SetAttribute(flag, false) end
+            local obj = char:FindFirstChild(flag)
+            if obj and obj:IsA("BoolValue") then
+                obj.Value = false
+            elseif obj and (obj:IsA("NumberValue") or obj:IsA("IntValue")) then
+                obj.Value = 0
+            end
+        end)
+    end
+
+    pcall(function()
+        hum.PlatformStand = false
+        hum.Sit = false
+        hum.AutoRotate = true
+        local state = hum:GetState()
+        if state == Enum.HumanoidStateType.Physics
+            or state == Enum.HumanoidStateType.Ragdoll
+            or state == Enum.HumanoidStateType.FallingDown
+            or state == Enum.HumanoidStateType.PlatformStanding then
+            hum:ChangeState(Enum.HumanoidStateType.GettingUp)
+        end
+        if root then root.AssemblyLinearVelocity = Vector3.zero end
+        task.defer(function()
+            pcall(function()
+                if hum.Parent then
+                    hum.Health = hum.MaxHealth
+                    hum.WalkSpeed = math.max(hum.WalkSpeed, 16)
+                    hum:ChangeState(Enum.HumanoidStateType.Running)
+                end
+            end)
+        end)
+    end)
+end
+
+-- [4] AUTO DODGE SPEAR (with Raycast Sidestep)
+local function GetSpearDirection(mainPart)
+    local p1 = mainPart.Position
+    task.wait(0.03)
+    if not mainPart.Parent then return nil end
+    local p2 = mainPart.Position
+    local delta = p2 - p1
+    if delta.Magnitude > 0.5 then
+        return delta.Unit, p2
+    end
+    return mainPart.CFrame.UpVector.Unit, p2
+end
+
+local function CanSidestep(originPos, dirVec, dist, ignoreChar)
+    local params = RaycastParams.new()
+    params.FilterType = Enum.RaycastFilterType.Exclude
+    params.FilterDescendantsInstances = ignoreChar and { ignoreChar } or {}
+
+    local result = workspace:Raycast(originPos, dirVec * (dist + 1.5), params)
+    if not result then
+        return true, dist
+    end
+
+    local safeDist = math.max(0, result.Distance - 2)
+    return safeDist >= 3.5, safeDist
+end
+
+local function PickSafeSidestep(root, char, spearDir)
+    local rightVec = root.CFrame.RightVector
+    local preferredSign = (rightVec:Dot(spearDir) >= 0) and -1 or 1
+    local altSign = -preferredSign
+    local desiredDist = 8
+
+    local origin = root.Position
+    local dir1 = rightVec * preferredSign
+    local ok1, d1 = CanSidestep(origin, dir1, desiredDist, char)
+    if ok1 then return dir1 * d1 end
+
+    local dir2 = rightVec * altSign
+    local ok2, d2 = CanSidestep(origin, dir2, desiredDist, char)
+    if ok2 then return dir2 * d2 end
+
+    if d1 >= d2 and d1 >= 2 then
+        return dir1 * d1
+    elseif d2 > 2 then
+        return dir2 * d2
+    end
+    return nil
+end
+
+getgenv().KYS_IsDodging = false
+local SpearDodgeConn = workspace.ChildAdded:Connect(function(child)
+    if not ESP_Running then return end
+    if child and child.Name == "Map" then
+        task.delay(0.05, ScanMapRoots)
+    end
+
+    if child and child.Name == "Spearprojectile" and States.AutoDodgeSpear and GetRole(LocalPlayer) == "Survivor" then
+        task.spawn(function()
+            if getgenv().KYS_IsDodging then return end
+            getgenv().KYS_IsDodging = true
+
+            pcall(function()
+                local char = LocalPlayer.Character
+                local root = char and char:FindFirstChild("HumanoidRootPart")
+                if not root then return end
+
+                local mainPart = child:WaitForChild("Hitbox", 0.5)
+                    or child:WaitForChild("Spear1", 0.5)
+                    or child.PrimaryPart
+                    or child:FindFirstChildWhichIsA("BasePart")
+                if not mainPart then return end
+
+                local spearDir, originPos = GetSpearDirection(mainPart)
+                if not spearDir or not originPos then return end
+
+                local offset = root.Position - originPos
+                local dist = offset.Magnitude
+                if dist < 1 or dist > 90 then return end
+
+                local dot = spearDir:Dot(offset.Unit)
+                if dot > 0.88 then
+                    local stepVec = PickSafeSidestep(root, char, spearDir)
+                    if not stepVec then return end
+                    root.CFrame = root.CFrame + stepVec
+                    task.wait(0.35)
+                end
+            end)
+
+            getgenv().KYS_IsDodging = false
+        end)
+    end
+end)
+
+-- [5] BYPASS GEN
+function GB_GetAllGenerators()
+    local now = os.clock()
+    if now - (GenBypass.CacheTimer or 0) < 5 then return GenBypass.Cache end
+    GenBypass.Cache = {}
+    GenBypass.CacheTimer = now
+    local mapFolder = workspace:FindFirstChild("Map")
+    if not mapFolder then return GenBypass.Cache end
+    pcall(function()
+        for _, v in ipairs(mapFolder:GetDescendants()) do
+            if v:IsA("Model") and v.Name == "Generator" then
+                local isReal = v:GetAttribute("RepairProgress") ~= nil
+                    or v:GetAttribute("kickcount") ~= nil
+                    or v:GetAttribute("ProgressRepair") ~= nil
+                if isReal then table.insert(GenBypass.Cache, v) end
+            end
+        end
+    end)
+    return GenBypass.Cache
+end
+
+function GB_GetPoints(genModel)
+    local points = {}
+    if not genModel then return points end
+    pcall(function()
+        for _, obj in ipairs(genModel:GetChildren()) do
+            if obj:IsA("BasePart") and obj.Name:find("GeneratorPoint") then
+                table.insert(points, obj)
+            end
+        end
+    end)
+    return points
+end
+
+function GB_WaitRepairing(point, timeout)
+    if not point then return false end
+    local start = os.clock()
+    while os.clock() - start < (timeout or 1) do
+        if not point.Parent then return false end
+        if point:GetAttribute("IsRepairing") == true then return true end
+        task.wait(0.05)
+    end
+    return false
+end
+
+function GB_DoRepair(targetPoint)
+    if not targetPoint or not targetPoint.Parent then return end
+    local genModel = targetPoint.Parent
+    if GenBypass.Processed[genModel] then return end
+    GenBypass.Processed[genModel] = true
+
+    local character = LocalPlayer.Character
+    local hrp = character and character:FindFirstChild("HumanoidRootPart")
+    if not hrp then GenBypass.Processed[genModel] = nil return end
+
+    local remotes = ReplicatedStorage:FindFirstChild("Remotes")
+    local genFolder = remotes and remotes:FindFirstChild("Generator")
+    local RepairEvent = genFolder and genFolder:FindFirstChild("RepairEvent")
+
+    local originalCFrame = hrp.CFrame
+    local wasAnchored = hrp.Anchored
+
+    local ok = pcall(function()
+        for _, point in ipairs(GB_GetPoints(genModel)) do
+            if point ~= targetPoint and point.Parent and hrp.Parent then
+                hrp.Anchored = true
+                hrp.CFrame = point.CFrame
+                task.wait(0.15)
+                if RepairEvent and RepairEvent:IsA("RemoteEvent") then
+                    pcall(function() RepairEvent:FireServer(point, true) end)
+                end
+                if not GB_WaitRepairing(point, 0.8) then
+                    if RepairEvent and RepairEvent:IsA("RemoteEvent") then
+                        pcall(function() RepairEvent:FireServer(point, false) end)
+                    end
+                    task.wait(0.1)
+                    if point.Parent and hrp.Parent then
+                        hrp.CFrame = point.CFrame
+                        task.wait(0.15)
+                        if RepairEvent and RepairEvent:IsA("RemoteEvent") then
+                            pcall(function() RepairEvent:FireServer(point, true) end)
+                        end
+                        GB_WaitRepairing(point, 0.5)
+                    end
+                end
+                if hrp.Parent then hrp.Anchored = false end
+                task.wait(0.05)
+            end
+        end
+    end)
+
+    pcall(function()
+        if hrp and hrp.Parent then
+            hrp.Anchored = wasAnchored
+            hrp.CFrame = originalCFrame
+        end
+    end)
+    task.wait(0.1)
+    if RepairEvent and RepairEvent:IsA("RemoteEvent") and targetPoint.Parent then
+        pcall(function() RepairEvent:FireServer(targetPoint, false) end)
+    end
+    if not ok then GenBypass.Processed[genModel] = nil end
+end
+
+function GB_GetNearestPoint()
+    local character = LocalPlayer.Character
+    local hrp = character and character:FindFirstChild("HumanoidRootPart")
+    if not hrp then return nil end
+    local bestPoint, bestDist = nil, math.huge
+    for _, gen in ipairs(GB_GetAllGenerators()) do
+        for _, point in ipairs(GB_GetPoints(gen)) do
+            if point.Parent then
+                local d = (hrp.Position - point.Position).Magnitude
+                if d < bestDist then bestDist = d; bestPoint = point end
+            end
+        end
+    end
+    return bestPoint, bestDist
+end
+
+function GB_IsPromptVisible()
+    local ok, frame = pcall(function()
+        return LocalPlayer.PlayerGui.pcprompts.Frame.GeneratorRepair
+    end)
+    return ok and frame and frame.Visible == true
+end
+
+function GB_UpdateButton()
+    if GenBypass.Button then
+        GenBypass.Button.Visible = (GenBypass.Enabled == true) and isMobile
+    end
+end
+
+function GB_CreateButton()
+    local gui = LocalPlayer:WaitForChild("PlayerGui")
+    local oldUI = gui:FindFirstChild("BypassGenUI")
+    if oldUI then oldUI:Destroy() end
+
+    local screenGui = Instance.new("ScreenGui")
+    screenGui.Name = "BypassGenUI"
+    screenGui.ResetOnSpawn = false
+    screenGui.IgnoreGuiInset = true
+    screenGui.Parent = gui
+
+    local btn = Instance.new("ImageButton")
+    btn.Name = "BypassGenButton"
+    btn.Size = UDim2.new(0, 60, 0, 60)
+    btn.Position = UDim2.new(0.88, 0, 0.55, 0)
+    btn.AnchorPoint = Vector2.new(0.5, 0.5)
+    btn.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+    btn.BackgroundTransparency = 0.15
+    btn.AutoButtonColor = true
+    btn.Visible = false
+    btn.ZIndex = 10
+    btn.Parent = screenGui
+    Instance.new("UICorner", btn).CornerRadius = UDim.new(1, 0)
+
+    local s = Instance.new("UIStroke", btn)
+    s.Color = Color3.fromRGB(255, 255, 255)
+    s.Thickness = 2; s.Transparency = 0.2
+
+    local lbl = Instance.new("TextLabel", btn)
+    lbl.Size = UDim2.new(1, 0, 1, 0)
+    lbl.BackgroundTransparency = 1
+    lbl.Text = "BYPASS"
+    lbl.TextColor3 = Color3.fromRGB(255, 255, 255)
+    lbl.TextScaled = true
+    lbl.Font = Enum.Font.GothamBlack
+    lbl.ZIndex = 11
+
+    local function applyShine(obj, baseColor)
+        local grad = Instance.new("UIGradient", obj)
+        grad.Color = ColorSequence.new({
+            ColorSequenceKeypoint.new(0, baseColor),
+            ColorSequenceKeypoint.new(0.4, baseColor),
+            ColorSequenceKeypoint.new(0.5, Color3.fromRGB(255, 255, 255)),
+            ColorSequenceKeypoint.new(0.6, baseColor),
+            ColorSequenceKeypoint.new(1, baseColor)
+        })
+        grad.Rotation = 45
+        grad.Offset = Vector2.new(-1, -1)
+        local ti = TweenInfo.new(2, Enum.EasingStyle.Linear, Enum.EasingDirection.InOut, -1)
+        TweenService:Create(grad, ti, { Offset = Vector2.new(1, 1) }):Play()
+    end
+
+    applyShine(btn, Color3.fromRGB(20, 0, 30))
+    applyShine(lbl, Color3.fromRGB(255, 0, 255))
+    applyShine(s, Color3.fromRGB(255, 0, 255))
+
+    btn.MouseButton1Click:Connect(function()
+        if not GenBypass.Enabled then return end
+        local bestPoint, bestDist = GB_GetNearestPoint()
+        if bestPoint and bestDist <= 8 then GB_DoRepair(bestPoint) end
+    end)
+
+    GenBypass.UI = screenGui
+    GenBypass.Button = btn
+end
+
+setupFakeGenBtn()
+setupFakeParryBtn()
+GB_CreateButton()
+GB_UpdateButton()
+
+local RespawnConn = LocalPlayer.CharacterAdded:Connect(function()
+    if getgenv().KYS_FakeGenTrack then
+        pcall(function() getgenv().KYS_FakeGenTrack:Stop() end)
+        getgenv().KYS_FakeGenTrack = nil
+    end
+    task.wait(0.5)
+    setupFakeGenBtn()
+    setupFakeParryBtn()
+    GB_CreateButton()
+    GB_UpdateButton()
+end)
+
+local HotkeyConn = UserInputService.InputBegan:Connect(function(input, gp)
+    if gp or not ESP_Running then return end
+    if input.KeyCode == Enum.KeyCode.V then
+        VD_PlayFakeParry()
+    elseif input.KeyCode == Enum.KeyCode.B then
+        VD_ToggleFakeGen()
+    elseif not isMobile and GenBypass.Enabled then
+        if input.KeyCode == GenBypass.HotkeyCode or input.UserInputType == Enum.UserInputType.MouseButton1 then
+            if not GB_IsPromptVisible() then return end
+            local bestPoint, bestDist = GB_GetNearestPoint()
+            if not bestPoint or bestDist > 8 then return end
+            if GenBypass.Processed[bestPoint.Parent] then return end
+            GB_DoRepair(bestPoint)
+        end
+    end
+end)
+
+task.spawn(function()
+    while ESP_Running do
+        task.wait(2)
+        local hrp = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
+        if hrp then
+            for genModel in pairs(GenBypass.Processed) do
+                if not genModel or not genModel.Parent then
+                    GenBypass.Processed[genModel] = nil
+                else
+                    local nearAny = false
+                    for _, point in ipairs(GB_GetPoints(genModel)) do
+                        if point.Parent and (hrp.Position - point.Position).Magnitude <= 10 then
+                            nearAny = true; break
+                        end
+                    end
+                    if not nearAny then GenBypass.Processed[genModel] = nil end
+                end
+            end
+        end
+    end
+end)
+
+-- ============================================================
 -- ROOT SCREEN GUI
 -- ============================================================
 local ScreenGui = Create("ScreenGui", {
@@ -1580,6 +2191,14 @@ CloseBtn.MouseButton1Click:Connect(function()
     States.HookCounter = false
     States.AutoParry = false
     States.AutoParryAggressive = false
+    States.FakeGenerator = false
+    States.FakeParryEnabled = false
+    States.AntiKnock = false
+    States.AutoDodgeSpear = false
+    GenBypass.Enabled = false
+    SyncFakeGenVisibility()
+    SyncFakeParryVisibility()
+    GB_UpdateButton()
     ResetParryState()
     for kChar in pairs(ParryAttached) do
         ClearParryConnections(kChar)
@@ -1597,6 +2216,14 @@ CloseBtn.MouseButton1Click:Connect(function()
     VD_ApplyWeather("Default")
     if PopupSearchConn then PopupSearchConn:Disconnect() end
     if SkillcheckGuiConn then SkillcheckGuiConn:Disconnect() end
+    if SpearDodgeConn then SpearDodgeConn:Disconnect() end
+    if RespawnConn then RespawnConn:Disconnect() end
+    if HotkeyConn then HotkeyConn:Disconnect() end
+    if FakeGenData.InputConn then FakeGenData.InputConn:Disconnect() end
+    if FakeParryData.InputConn then FakeParryData.InputConn:Disconnect() end
+    if FakeGenData.UI then FakeGenData.UI:Destroy() end
+    if FakeParryData.UI then FakeParryData.UI:Destroy() end
+    if GenBypass.UI then GenBypass.UI:Destroy() end
     for _, c in ipairs(SurvivorConnections) do pcall(function() c:Disconnect() end) end
     table.clear(SurvivorConnections)
     if RenderConn then RenderConn:Disconnect() end
@@ -1962,7 +2589,7 @@ Create("TextLabel", {
     Size = UDim2.new(1, -24, 0, 18),
     Position = UDim2.fromOffset(14, 38),
     BackgroundTransparency = 1,
-    Text = "ESP V2 + Parry Agresif + Swift Vault + Skillcheck + Pallet Reflex (PalletDropEvent) + Camera.",
+    Text = "ESP V2 + Parry Agresif + Pallet Reflex + Fake Gen/Parry + Anti Knock + Dodge Spear + Bypass Gen.",
     TextColor3 = Theme.TextMuted,
     TextSize = 11,
     Font = Enum.Font.Gotham,
@@ -2033,24 +2660,15 @@ AddToggle(WorldEspSec, "ESP Pallet", false, function(s) States.ESP_Pallet = s en
 AddToggle(WorldEspSec, "ESP SCP / Zombie", false, function(s) States.ESP_Zombie = s end)
 
 local EnvSec = CreateAccordion(VisualPage, "Environment & Camera", false)
-AddToggle(EnvSec, "Fullbright", false, function(s)
-    States.Fullbright = s
-end)
+AddToggle(EnvSec, "Fullbright", false, function(s) States.Fullbright = s end)
 AddToggle(EnvSec, "No Fog", false, function(s)
     States.NoFog = s
     if s then RemoveFog() else RestoreFog() end
 end)
 AddDropdown(EnvSec, "Weather / Sky Theme", {
-    "Default",
-    "Christmas (Snow)",
-    "Heavy Rain (Storm)",
-    "Autumn (Musim Gugur)",
-    "Cherry Blossom (Sakura)",
-    "Sunset (Golden Hour)",
-    "Blood Moon (Spooky)",
-    "Toxic Wasteland",
-    "Vaporwave (Synthwave)",
-    "Midnight (Pitch Black)",
+    "Default", "Christmas (Snow)", "Heavy Rain (Storm)", "Autumn (Musim Gugur)",
+    "Cherry Blossom (Sakura)", "Sunset (Golden Hour)", "Blood Moon (Spooky)",
+    "Toxic Wasteland", "Vaporwave (Synthwave)", "Midnight (Pitch Black)",
 }, "Default", function(v)
     States.WeatherTheme = v
     VD_ApplyWeather(v)
@@ -2079,17 +2697,17 @@ AddToggle(SkillSec, "Pallet Reflex", false, function(s) States.PalletReflex = s 
 AddToggle(SkillSec, "Auto Dodge Spear", false, function(s) States.AutoDodgeSpear = s end)
 
 local ParrySec = CreateAccordion(SurvivorPage, "Parry & Survival", false)
-AddToggle(ParrySec, "Auto Parry", false, function(s)
-    States.AutoParry = s
-end)
-AddToggle(ParrySec, "Auto Parry Agresif", false, function(s)
-    States.AutoParryAggressive = s
-end)
+AddToggle(ParrySec, "Auto Parry", false, function(s) States.AutoParry = s end)
+AddToggle(ParrySec, "Auto Parry Agresif", false, function(s) States.AutoParryAggressive = s end)
 AddInput(ParrySec, "Parry Distance Trigger (2-25)", "8", "8", function(v)
     States.ParryRange = math.clamp(tonumber(v) or 8, 2, 25)
 end)
+AddToggle(ParrySec, "Fake Parry Button", false, function(s)
+    States.FakeParryEnabled = s
+    SyncFakeParryVisibility()
+end)
 AddDropdown(ParrySec, "Fake Parry Item", {"Enten", "Stopwatch", "Fih", "BloodShield"}, "Enten", function(v) States.FakeParryType = v end, false)
-AddButton(ParrySec, "Trigger Fake Parry", "Execute", true, function() end)
+AddButton(ParrySec, "Trigger Fake Parry", "Execute", true, function() VD_PlayFakeParry() end)
 AddButton(ParrySec, "Reset Parry Lock", "Reset", false, function()
     ResetParryState()
     for kChar in pairs(ParryAttached) do
@@ -2099,12 +2717,19 @@ AddButton(ParrySec, "Reset Parry Lock", "Reset", false, function()
         TryAttachParry(p)
     end
 end)
-AddToggle(ParrySec, "Fake Generator", false, function(s) States.FakeGenerator = s end)
+AddToggle(ParrySec, "Fake Generator", false, function(s)
+    States.FakeGenerator = s
+    SyncFakeGenVisibility()
+end)
 AddToggle(ParrySec, "Aura Heal (Self)", false, function(s) States.AuraHealSelf = s end)
 AddToggle(ParrySec, "Aura Heal (All)", false, function(s) States.AuraHealAll = s end)
 AddToggle(ParrySec, "Anti Knock", false, function(s) States.AntiKnock = s end)
 AddToggle(ParrySec, "First Person (Survivor)", false, function(s) States.FirstPersonSurvivor = s end)
-AddToggle(ParrySec, "Boost Gen Bypass", false, function(s) States.BoostGenBypass = s end)
+AddToggle(ParrySec, "Boost Gen Bypass", false, function(s)
+    States.BoostGenBypass = s
+    GenBypass.Enabled = s
+    GB_UpdateButton()
+end)
 AddToggle(ParrySec, "Fake Perks", false, function(s) States.FakePerks = s end)
 AddToggle(ParrySec, "Bypass Gate", false, function(s) States.BypassGate = s end)
 AddToggle(ParrySec, "Beat Survivor", false, function(s) States.BeatSurvivor = s end)
@@ -2447,17 +3072,12 @@ local function FindPalletPromptNear(rootPos, maxDist)
 end
 
 local function FirePalletDropFallback(nearPalletModel)
-    -- Prioritas 1: Remote resmi hasil spy (PalletDropEvent:FireServer(PalletPointSlide))
     if FirePalletDropEvent(nearPalletModel) then
         return true
     end
-
-    -- Prioritas 2: Tombol aksi kontekstual mobile Violence District
     if ClickMobileActionButton() then
         return true
     end
-
-    -- Prioritas 3: ProximityPrompt pallet terdekat
     local char = LocalPlayer.Character
     local root = char and char:FindFirstChild("HumanoidRootPart")
     if root then
@@ -2482,7 +3102,6 @@ local function FirePalletDropFallback(nearPalletModel)
             if fired then return true end
         end
     end
-
     return false
 end
 
@@ -2563,6 +3182,10 @@ table.insert(SurvivorConnections, RunService.Heartbeat:Connect(function()
                 end
             end
         end
+    end
+
+    if States.AntiKnock then
+        pcall(VD_RunAntiKnock)
     end
 
     CheckPalletReflex()
