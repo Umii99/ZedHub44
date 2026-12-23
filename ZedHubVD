@@ -1,5 +1,5 @@
 --[[
-    ZedHub UI - Violence District (Full Fixed)
+    ZedHub UI - Violence District (Full Fixed + Mobile Action Pallet Drop)
     Theme: Purple Dahlia Transparent (Glass) + Animated Rainbow Border
     Side Pop-up Dropdown (Click Outside to Close) + Floating Serif "Z" Minimize Button
     Mobile Delta Ready + ESP V2 + Pallet Fix + Hook Counter + No Fog + Fullbright + Weather Themes + Auto Parry (Anti-Lock + Aggressive) + Swift Vault + Auto Skillcheck + Pallet Reflex Stun + Camera Engine
@@ -687,7 +687,7 @@ end
 ListenToParryResult()
 
 local function EvaluateParryTrack(kChar, track)
-    if not States.AutoParry then return end
+    if not (States.AutoParry or States.AutoParryAggressive) then return end
     if States.ParryCooldown and not ParryForceIgnoreCooldown then return end
     if IsSpectatorRole() then return end
 
@@ -715,7 +715,7 @@ local function EvaluateParryTrack(kChar, track)
             local tracker
             local startTime = os.clock()
             tracker = RunService.Heartbeat:Connect(function()
-                if not ESP_Running or not States.AutoParry or not States.AutoParryAggressive
+                if not ESP_Running or not (States.AutoParry or States.AutoParryAggressive)
                     or os.clock() - startTime >= 1.2
                     or not myHRP.Parent or not kHRP.Parent or IsDowned(myChar)
                 then
@@ -1579,6 +1579,7 @@ CloseBtn.MouseButton1Click:Connect(function()
     ESP_Running = false
     States.HookCounter = false
     States.AutoParry = false
+    States.AutoParryAggressive = false
     ResetParryState()
     for kChar in pairs(ParryAttached) do
         ClearParryConnections(kChar)
@@ -1961,7 +1962,7 @@ Create("TextLabel", {
     Size = UDim2.new(1, -24, 0, 18),
     Position = UDim2.fromOffset(14, 38),
     BackgroundTransparency = 1,
-    Text = "ESP V2 + Parry Agresif + Swift Vault + Skillcheck + Pallet Reflex Stun + Camera.",
+    Text = "ESP V2 + Parry Agresif + Swift Vault + Skillcheck + Pallet Reflex (Action Btn) + Camera.",
     TextColor3 = Theme.TextMuted,
     TextSize = 11,
     Font = Enum.Font.Gotham,
@@ -2180,7 +2181,7 @@ AddButton(MiscSec, "Copy Avatar", "Copy", false, function() end)
 SelectInfo()
 
 -- ============================================================
--- SURVIVOR ENGINE FIX (Skillcheck, Swift Vault, Pallet Reflex Stun)
+-- SURVIVOR ENGINE FIX (Skillcheck, Swift Vault, Pallet Reflex + Mobile Action Button)
 -- ============================================================
 local function FindRemoteByHints(hints)
     local ok, list = pcall(function()
@@ -2292,6 +2293,35 @@ local function ApplyVaultSpeedToAnimator(char)
     end
 end
 
+local function ClickMobileActionButton()
+    local pg = LocalPlayer:FindFirstChild("PlayerGui")
+    local mobGui = pg and pg:FindFirstChild("Survivor-mob")
+    local controls = mobGui and mobGui:FindFirstChild("Controls")
+    local actionBtn = controls and controls:FindFirstChild("action")
+
+    if actionBtn and actionBtn:IsA("GuiButton") and actionBtn.Visible then
+        local clicked = false
+        pcall(function()
+            if firesignal then
+                firesignal(actionBtn.MouseButton1Click)
+                firesignal(actionBtn.Activated)
+                clicked = true
+            end
+        end)
+        if not clicked and VirtualInputManager then
+            local pos = actionBtn.AbsolutePosition + (actionBtn.AbsoluteSize / 2)
+            pcall(function()
+                VirtualInputManager:SendMouseButtonEvent(pos.X, pos.Y, 0, true, game, 0)
+                task.wait(0.02)
+                VirtualInputManager:SendMouseButtonEvent(pos.X, pos.Y, 0, false, game, 0)
+                clicked = true
+            end)
+        end
+        return clicked
+    end
+    return false
+end
+
 local function TriggerNearbyPrompt(keywordList, maxDist)
     local char = LocalPlayer.Character
     local root = char and char:FindFirstChild("HumanoidRootPart")
@@ -2334,6 +2364,95 @@ local function TriggerNearbyPrompt(keywordList, maxDist)
     return false
 end
 
+local function FindPalletPromptNear(rootPos, maxDist)
+    local bestPrompt, bestDist = nil, maxDist
+
+    for model, part in pairs(WorldReg.Palletwrong) do
+        if model and model.Parent and ValidPart(part) then
+            local d = (rootPos - part.Position).Magnitude
+            if d <= maxDist then
+                for _, desc in ipairs(model:GetDescendants()) do
+                    if desc:IsA("ProximityPrompt") and desc.Enabled then
+                        if d < bestDist then
+                            bestDist = d
+                            bestPrompt = desc
+                        end
+                    end
+                end
+            end
+        end
+    end
+
+    if not bestPrompt then
+        for _, obj in ipairs(workspace:GetDescendants()) do
+            if obj:IsA("ProximityPrompt") and obj.Enabled then
+                local parent = obj.Parent
+                local part = parent and (parent:IsA("BasePart") and parent or parent:FindFirstChildWhichIsA("BasePart", true))
+                if part then
+                    local d = (rootPos - part.Position).Magnitude
+                    if d <= bestDist then
+                        local txt = (obj.Name .. " " .. obj.ActionText .. " " .. (parent and parent.Name or "")):lower()
+                        if txt:find("pallet") or txt:find("drop") or txt:find("pull") or txt:find("interact") then
+                            bestDist = d
+                            bestPrompt = obj
+                        end
+                    end
+                end
+            end
+        end
+    end
+
+    return bestPrompt
+end
+
+local function FirePalletDropFallback(nearPalletModel)
+    -- Prioritas 1: Tombol aksi kontekstual mobile Violence District
+    if ClickMobileActionButton() then
+        return true
+    end
+
+    -- Prioritas 2: ProximityPrompt pallet terdekat
+    local char = LocalPlayer.Character
+    local root = char and char:FindFirstChild("HumanoidRootPart")
+    if root then
+        local prompt = FindPalletPromptNear(root.Position, 9.5)
+        if prompt then
+            local fired = false
+            pcall(function()
+                if fireproximityprompt then
+                    fireproximityprompt(prompt)
+                    fired = true
+                end
+            end)
+            if not fired then
+                pcall(function()
+                    prompt:InputHoldBegin()
+                    task.delay(0.06, function()
+                        pcall(function() prompt:InputHoldEnd() end)
+                    end)
+                    fired = true
+                end)
+            end
+            if fired then return true end
+        end
+    end
+
+    -- Prioritas 3: RemoteEvent pallet/drop
+    local remote = FindRemoteByHints({ "pallet", "droppallet", "drop_pallet" })
+    if remote and remote:IsA("RemoteEvent") then
+        local ok = pcall(function()
+            if nearPalletModel then
+                remote:FireServer(nearPalletModel)
+            else
+                remote:FireServer()
+            end
+        end)
+        if ok then return true end
+    end
+
+    return false
+end
+
 local function IsPalletReady(model, part)
     if not model or not model.Parent or not part or not part.Parent then return false end
     if IsPalletDestroyed(model) then return false end
@@ -2352,11 +2471,12 @@ local function CheckPalletReflex()
     local myHRP = myChar and myChar:FindFirstChild("HumanoidRootPart")
     if not myHRP or IsDowned(myChar) then return end
 
-    local nearPalletPos = nil
+    local nearPalletModel, nearPalletPos = nil, nil
     for model, part in pairs(WorldReg.Palletwrong) do
         if IsPalletReady(model, part) then
             local dMe = (myHRP.Position - part.Position).Magnitude
             if dMe <= 7.5 then
+                nearPalletModel = model
                 nearPalletPos = part.Position
                 break
             end
@@ -2381,7 +2501,7 @@ local function CheckPalletReflex()
     end
 
     if killerInZone then
-        if TriggerNearbyPrompt({ "pallet", "drop", "pull" }, 8.5) then
+        if FirePalletDropFallback(nearPalletModel) then
             PalletReflexCooldown = os.clock()
         end
     end
