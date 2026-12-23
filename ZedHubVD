@@ -1,8 +1,8 @@
 --[[
-    ZedHub UI - Violence District
+    ZedHub UI - Violence District (Full Feature Edition)
     Theme: Purple Dahlia Transparent (Glass) + Animated Rainbow Border
     Side Pop-up Dropdown (Click Outside to Close) + Floating Serif "Z" Minimize Button
-    Mobile Delta Ready + ESP V2 + Pallet Fix + Hook Counter + No Fog + Fullbright + Weather Themes + Auto Parry (Anti-Lock) + Camera Engine
+    Mobile Delta Ready + ESP V2 + Pallet Fix + Hook Counter + No Fog + Fullbright + Weather Themes + Auto Parry (Anti-Lock) + Camera Engine + Skillcheck + Reflex + Swift Vault + Killer + Aim + Player
 ]]
 
 local Players = game:GetService("Players")
@@ -10,13 +10,18 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
-local VirtualInputManager = game:GetService("VirtualInputManager")
 local Lighting = game:GetService("Lighting")
 local ContentProvider = game:GetService("ContentProvider")
 local Stats = game:GetService("Stats")
 
+local VirtualInputManager = nil
+pcall(function()
+    VirtualInputManager = game:GetService("VirtualInputManager")
+end)
+
 local LocalPlayer = Players.LocalPlayer
-local ParentGui = (gethui and gethui()) or game:GetService("CoreGui") or LocalPlayer:WaitForChild("PlayerGui")
+local PlayerGui = LocalPlayer:WaitForChild("PlayerGui")
+local ParentGui = (gethui and gethui()) or game:GetService("CoreGui") or PlayerGui
 
 if ParentGui:FindFirstChild("ZedHubUI") then
     ParentGui.ZedHubUI:Destroy()
@@ -491,10 +496,8 @@ local function VD_ApplyWeather(themeName)
 end
 
 local function KYS_UpdateHookCounter(enabled)
-    local playerGui = LocalPlayer:FindFirstChild("PlayerGui")
-    if not playerGui then return end
-
-    for _, gui in ipairs(playerGui:GetChildren()) do
+    if not PlayerGui then return end
+    for _, gui in ipairs(PlayerGui:GetChildren()) do
         if gui:IsA("ScreenGui") and gui.Name:match("%-mob$") then
             local frame = gui:FindFirstChild("Frame")
             if frame then
@@ -560,10 +563,8 @@ local function KYS_UpdateHookCounter(enabled)
                                     customLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
                                 end
                             end
-                        else
-                            if customLabel then
-                                customLabel.Visible = false
-                            end
+                        elseif customLabel then
+                            customLabel.Visible = false
                         end
                     end
                 end
@@ -573,15 +574,53 @@ local function KYS_UpdateHookCounter(enabled)
 end
 
 -- ============================================================
+-- MOBILE ACTION HELPER (Survivor-mob.Controls.action)
+-- ============================================================
+local function GetMobileActionButton()
+    local mob = PlayerGui:FindFirstChild("Survivor-mob")
+    local controls = mob and mob:FindFirstChild("Controls")
+    local btn = controls and controls:FindFirstChild("action")
+    if btn and (btn:IsA("ImageButton") or btn:IsA("TextButton")) and btn.Visible then
+        return btn
+    end
+    return nil
+end
+
+local LastMobileAction = 0
+local function TriggerMobileAction(minGap)
+    local now = os.clock()
+    if now - LastMobileAction < (minGap or 0.35) then return false end
+    local btn = GetMobileActionButton()
+    if not btn then return false end
+    LastMobileAction = now
+
+    local fired = false
+    if firesignal then
+        pcall(function()
+            if btn.Activated then firesignal(btn.Activated); fired = true end
+        end)
+    end
+    if not fired and VirtualInputManager then
+        pcall(function()
+            local pos = btn.AbsolutePosition + (btn.AbsoluteSize * 0.5)
+            VirtualInputManager:SendMouseButtonEvent(pos.X, pos.Y, 0, true, game, 0)
+            task.wait(0.015)
+            VirtualInputManager:SendMouseButtonEvent(pos.X, pos.Y, 0, false, game, 0)
+            fired = true
+        end)
+    end
+    return fired
+end
+
+-- ============================================================
 -- AUTO PARRY ENGINE (Anti-Lock / Dagger Ready Override)
 -- ============================================================
 local ParryAttached = {}
 local ParryConnections = {}
 local ParryCooldownThread = nil
 local ParryLastTrigger = 0
-local ParryForceIgnoreCooldown = true -- true = tetap coba parry selagi dagger ada meski state cooldown nyangkut
+local ParryForceIgnoreCooldown = true
 local VD_ATTACK_ANIMS = {}
-
 local ESP_Running = true
 
 local function ClearParryConnections(kChar)
@@ -647,16 +686,6 @@ local function ExecuteParry()
             parryRemote:FireServer()
         end)
     end
-
-    pcall(function()
-        if mouse2click then
-            mouse2click()
-        elseif VirtualInputManager then
-            VirtualInputManager:SendMouseButtonEvent(0, 0, 1, true, game, 0)
-            task.wait(0.01)
-            VirtualInputManager:SendMouseButtonEvent(0, 0, 1, false, game, 0)
-        end
-    end)
 end
 
 local function ListenToParryResult()
@@ -792,7 +821,114 @@ for _, p in ipairs(Players:GetPlayers()) do SetupParryPlayer(p) end
 Players.PlayerAdded:Connect(SetupParryPlayer)
 
 -- ============================================================
--- CAMERA ENGINE (FOV, Third Person Killer, Shift Lock, Infinity Zoom)
+-- AUTO SKILLCHECK, PALLET REFLEX & SWIFT VAULT ENGINE
+-- ============================================================
+local LastSkillcheckTime = 0
+local function StepSkillcheck()
+    local gui = PlayerGui:FindFirstChild("SkillCheckPromptGui-con")
+    if not gui or not gui:IsA("ScreenGui") then return end
+
+    if States.HideSkillcheckUI then
+        gui.Enabled = false
+        return
+    end
+    if not States.AutoSkillcheck or not gui.Enabled then return end
+
+    local line = gui:FindFirstChild("Line", true)
+    local goal = gui:FindFirstChild("Goal", true)
+    local spaceBtn = gui:FindFirstChild("Space", true)
+    if not (line and goal and line:IsA("GuiObject") and goal:IsA("GuiObject")) then return end
+    if not line.Visible or not goal.Visible then return end
+
+    local lineCenter = line.AbsolutePosition.X + (line.AbsoluteSize.X * 0.5)
+    local goalMin = goal.AbsolutePosition.X
+    local goalMax = goal.AbsolutePosition.X + goal.AbsoluteSize.X
+    local tol = (States.SkillcheckMode == "Instant") and 9999
+        or (States.SkillcheckMode == "Normal" and math.max(10, goal.AbsoluteSize.X * 0.35))
+        or math.max(4, goal.AbsoluteSize.X * 0.14)
+
+    if lineCenter >= (goalMin - tol) and lineCenter <= (goalMax + tol) then
+        local now = os.clock()
+        if now - LastSkillcheckTime < 0.22 then return end
+        LastSkillcheckTime = now
+
+        if spaceBtn and (spaceBtn:IsA("TextButton") or spaceBtn:IsA("ImageButton")) and firesignal then
+            pcall(function()
+                if spaceBtn.Activated then firesignal(spaceBtn.Activated) end
+            end)
+        elseif VirtualInputManager then
+            pcall(function()
+                VirtualInputManager:SendKeyEvent(true, Enum.KeyCode.Space, false, game)
+                task.wait(0.01)
+                VirtualInputManager:SendKeyEvent(false, Enum.KeyCode.Space, false, game)
+            end)
+        end
+    end
+end
+
+local PalletCooldowns = {}
+local function StepPalletReflex()
+    if not States.PalletReflex or IsSpectatorRole() then return end
+    local char = LocalPlayer.Character
+    local hrp = char and char:FindFirstChild("HumanoidRootPart")
+    if not hrp or IsDowned(char) then return end
+
+    local palletsFolder = workspace:FindFirstChild("Map")
+        and workspace.Map:FindFirstChild("resources")
+        and workspace.Map.resources:FindFirstChild("Pallets")
+    if not palletsFolder then return end
+
+    local now = os.clock()
+    for _, model in ipairs(palletsFolder:GetChildren()) do
+        if model:IsA("Model") and (model.Name == "Newpallet" or model.Name:lower():find("pallet")) then
+            local part = model.PrimaryPart or model:FindFirstChildWhichIsA("BasePart", true)
+            if part and (hrp.Position - part.Position).Magnitude <= 16 then
+                if (now - (PalletCooldowns[model] or 0)) > 1.8 then
+                    for _, plr in ipairs(Players:GetPlayers()) do
+                        if plr ~= LocalPlayer and GetRole(plr) == "Killer" and plr.Character then
+                            local kHRP = plr.Character:FindFirstChild("HumanoidRootPart")
+                            if kHRP and (kHRP.Position - part.Position).Magnitude <= 18 then
+                                PalletCooldowns[model] = now
+                                TriggerMobileAction(0.45)
+                                return
+                            end
+                        end
+                    end
+                end
+            end
+        end
+    end
+end
+
+local LastVaultTrigger = 0
+local function StepSwiftVault()
+    if not (States.SwiftVault or States.SwiftVaultV2) or IsSpectatorRole() then return end
+    local char = LocalPlayer.Character
+    local hrp = char and char:FindFirstChild("HumanoidRootPart")
+    if not hrp or IsDowned(char) then return end
+
+    local now = os.clock()
+    local gap = States.SwiftVaultV2 and 0.65 or 1.1
+    if now - LastVaultTrigger < gap then return end
+
+    local res = workspace:FindFirstChild("Map") and workspace.Map:FindFirstChild("resources")
+    if not res then return end
+
+    local vRange = States.SwiftVaultV2 and 14 or 11
+    for _, obj in ipairs(res:GetDescendants()) do
+        if obj:IsA("BasePart") then
+            local n = obj.Name:lower()
+            if (n:find("vault") or n:find("window")) and (hrp.Position - obj.Position).Magnitude <= vRange then
+                LastVaultTrigger = now
+                TriggerMobileAction(0.35)
+                return
+            end
+        end
+    end
+end
+
+-- ============================================================
+-- CAMERA ENGINE
 -- ============================================================
 getgenv().KYS_OriginalFOV          = nil
 getgenv().KYS_OriginalCameraType   = nil
@@ -807,7 +943,6 @@ local function UpdateCameraFOV()
     local cam = workspace.CurrentCamera
     if not cam then return end
     local targetFOV = tonumber(States.CameraFOV) or 70
-
     if targetFOV ~= 70 then
         if not getgenv().KYS_FOVWasActive then
             getgenv().KYS_OriginalFOV = cam.FieldOfView
@@ -815,9 +950,7 @@ local function UpdateCameraFOV()
         end
         cam.FieldOfView = math.clamp(targetFOV, 30, 120)
     elseif getgenv().KYS_FOVWasActive then
-        if getgenv().KYS_OriginalFOV then
-            cam.FieldOfView = getgenv().KYS_OriginalFOV
-        end
+        if getgenv().KYS_OriginalFOV then cam.FieldOfView = getgenv().KYS_OriginalFOV end
         getgenv().KYS_OriginalFOV = nil
         getgenv().KYS_FOVWasActive = false
     end
@@ -829,7 +962,6 @@ local function UpdateThirdPerson()
     local shouldBeActive = States.ThirdPersonKiller and GetRole(LocalPlayer) == "Killer"
     local char = LocalPlayer.Character
     local hum = char and char:FindFirstChildOfClass("Humanoid")
-
     if shouldBeActive then
         if not getgenv().KYS_ThirdPersonWasActive then
             getgenv().KYS_OriginalCameraType = cam.CameraType
@@ -837,17 +969,10 @@ local function UpdateThirdPerson()
             getgenv().KYS_ThirdPersonWasActive = true
         end
         cam.CameraType = Enum.CameraType.Custom
-        if hum then
-            hum.CameraOffset = Vector3.new(2, 1, 8)
-        end
+        if hum then hum.CameraOffset = Vector3.new(2, 1, 8) end
     elseif getgenv().KYS_ThirdPersonWasActive then
-        if getgenv().KYS_OriginalCameraType then
-            cam.CameraType = getgenv().KYS_OriginalCameraType
-            getgenv().KYS_OriginalCameraType = nil
-        end
-        if hum then
-            hum.CameraOffset = getgenv().KYS_OriginalCameraOffset or Vector3.new(0, 0, 0)
-        end
+        if getgenv().KYS_OriginalCameraType then cam.CameraType = getgenv().KYS_OriginalCameraType end
+        if hum then hum.CameraOffset = getgenv().KYS_OriginalCameraOffset or Vector3.new(0, 0, 0) end
         getgenv().KYS_OriginalCameraOffset = nil
         getgenv().KYS_ThirdPersonWasActive = false
     end
@@ -858,16 +983,13 @@ local function UpdateShiftLock()
     local hum  = char and char:FindFirstChildOfClass("Humanoid")
     local root = char and char:FindFirstChild("HumanoidRootPart")
     local cam  = workspace.CurrentCamera
-
     if States.ShiftLock then
         if not char or not root or not cam then return end
         if hum then hum.AutoRotate = false end
         getgenv().KYS_shiftLockWasActive = true
-
         local flatLook = Vector3.new(cam.CFrame.LookVector.X, 0, cam.CFrame.LookVector.Z)
         if flatLook.Magnitude > 0.001 then
-            local lookUnit = flatLook.Unit
-            root.CFrame = CFrame.new(root.Position, root.Position + lookUnit)
+            root.CFrame = CFrame.new(root.Position, root.Position + flatLook.Unit)
         end
     elseif getgenv().KYS_shiftLockWasActive then
         if hum then hum.AutoRotate = true end
@@ -890,7 +1012,7 @@ local function UpdateInfinityZoom()
 end
 
 -- ============================================================
--- ESP V2 ENGINE (Violence District + Pallet + Di Hook + Knock + Item Icons)
+-- ESP V2 ENGINE
 -- ============================================================
 local ESP_Folder = Create("Folder", { Name = "ZedHub_ESP_Cache" }, ParentGui)
 local ESP_Colors = {
@@ -910,10 +1032,7 @@ local ItemDisplayNames = {}
 local ItemImageCache = {}
 local WorldReg = { Generator = {}, Hook = {}, Gate = {}, Window = {}, Palletwrong = {}, SCPZombie = {} }
 
-local function ValidPart(p)
-    return p and p.Parent and p:IsA("BasePart")
-end
-
+local function ValidPart(p) return p and p.Parent and p:IsA("BasePart") end
 local function FirstBasePart(inst)
     if not inst or not inst.Parent then return nil end
     if inst:IsA("BasePart") then return inst end
@@ -942,14 +1061,10 @@ end
 
 local function GetItemImageId(itemName)
     if not itemName then return nil end
-    if ItemImageCache[itemName] ~= nil then
-        return ItemImageCache[itemName] or nil
-    end
-
+    if ItemImageCache[itemName] ~= nil then return ItemImageCache[itemName] or nil end
     local itemsFolder = ReplicatedStorage:FindFirstChild("Items")
     local itemObj = itemsFolder and itemsFolder:FindFirstChild(itemName)
     local texId = nil
-
     if itemObj then
         if itemObj:IsA("Decal") or itemObj:IsA("Texture") then
             texId = itemObj.Texture
@@ -958,7 +1073,6 @@ local function GetItemImageId(itemName)
             if tex then texId = tex.Texture end
         end
     end
-
     ItemImageCache[itemName] = texId or false
     return texId
 end
@@ -987,75 +1101,49 @@ local function GetGeneratorLabel(model)
     local pct = tonumber(model:GetAttribute("RepairProgress")) or 0
     if pct >= 0 and pct <= 1.001 then pct = pct * 100 end
     pct = math.clamp(pct, 0, 100)
-
     local repairers = tonumber(model:GetAttribute("PlayersRepairingCount")) or 0
     local paused = model:GetAttribute("ProgressPaused") == true
     local kickcount = tonumber(model:GetAttribute("kickcount")) or 0
     local abyss50 = model:GetAttribute("Abyss50Triggered") == true
-
     local parts = { "Gen " .. tostring(math.floor(pct + 0.5)) .. "%" }
     if repairers > 0 then table.insert(parts, "(" .. repairers .. "p)") end
     if paused then table.insert(parts, "Pause") end
     if abyss50 then table.insert(parts, "Warn") end
     if kickcount > 0 then table.insert(parts, "K:" .. kickcount) end
-
     return table.concat(parts, " "), Color3.fromHSV(math.clamp((pct / 100) * 0.33, 0, 0.33), 1, 1)
 end
 
 local function IsPalletDestroyed(model)
     if not model or not model.Parent then return true end
     local ok, broken = pcall(function()
-        return model:GetAttribute("Destroyed")
-            or model:GetAttribute("Broken")
-            or model:GetAttribute("IsBroken")
+        return model:GetAttribute("Destroyed") or model:GetAttribute("Broken") or model:GetAttribute("IsBroken")
     end)
     if ok and broken then return true end
     return model:FindFirstChildWhichIsA("BasePart", true) == nil
 end
 
 local function GetPalletLabel(model)
-    if IsPalletDestroyed(model) then
-        return "Pallet (destroyed)", Color3.fromRGB(160, 160, 160)
-    end
-
-    local okDrop, dropped = pcall(function() return model:GetAttribute("Dropped") end)
-    local okDown, down = pcall(function() return model:GetAttribute("Down") end)
-    local okState, state = pcall(function() return model:GetAttribute("State") end)
-    local stateStr = okState and tostring(state):lower() or ""
-
-    if stateStr:find("slide") then
-        return "Pallet (slide)", Color3.fromRGB(250, 204, 21)
-    elseif (okDrop and dropped == true) or (okDown and down == true) or stateStr:find("drop") or stateStr:find("down") then
-        return "Pallet (down)", Color3.fromRGB(255, 95, 65)
-    end
-
+    if IsPalletDestroyed(model) then return "Pallet (destroyed)", Color3.fromRGB(160, 160, 160) end
+    local dropped = model:GetAttribute("Dropped") or model:GetAttribute("Down")
+    local stateStr = tostring(model:GetAttribute("State") or ""):lower()
+    if stateStr:find("slide") then return "Pallet (slide)", Color3.fromRGB(250, 204, 21) end
+    if dropped == true or stateStr:find("drop") or stateStr:find("down") then return "Pallet (down)", Color3.fromRGB(255, 95, 65) end
     local slidePt = model:FindFirstChild("PalletPointSlide", true)
-    if slidePt and slidePt:IsA("BasePart") and slidePt.Transparency < 1 then
-        return "Pallet (down)", Color3.fromRGB(255, 95, 65)
-    end
-
+    if slidePt and slidePt:IsA("BasePart") and slidePt.Transparency < 1 then return "Pallet (down)", Color3.fromRGB(255, 95, 65) end
     return "Pallet", ESP_Colors.Palletwrong
 end
 
 local function IsSurvivorHooked(plr)
     if not plr or not plr.Character then return false end
     local char = plr.Character
-
     for _, attr in ipairs({"IsHooked", "Hooked", "OnHook", "BeingHooked"}) do
-        local ok1, v1 = pcall(function() return char:GetAttribute(attr) end)
-        local ok2, v2 = pcall(function() return plr:GetAttribute(attr) end)
-        if (ok1 and v1 == true) or (ok2 and v2 == true) then
-            return true
-        end
+        if char:GetAttribute(attr) == true or plr:GetAttribute(attr) == true then return true end
     end
-
     local root = char:FindFirstChild("HumanoidRootPart")
     if root then
         for hookModel, hookPart in pairs(WorldReg.Hook) do
             if hookModel and hookModel.Parent and ValidPart(hookPart) then
-                if (root.Position - hookPart.Position).Magnitude <= 4.5 then
-                    return true
-                end
+                if (root.Position - hookPart.Position).Magnitude <= 4.5 then return true end
             end
         end
     end
@@ -1064,10 +1152,7 @@ end
 
 local function IsSurvivorKnocked(plr)
     if not plr or not plr.Character then return false end
-    local char = plr.Character
-    local ok1, v1 = pcall(function() return char:GetAttribute("Knocked") end)
-    local ok2, v2 = pcall(function() return plr:GetAttribute("Knocked") end)
-    return (ok1 and v1 == true) or (ok2 and v2 == true)
+    return plr.Character:GetAttribute("Knocked") == true or plr:GetAttribute("Knocked") == true
 end
 
 local function ClearESP(inst)
@@ -1087,17 +1172,11 @@ end
 
 local function ApplyESP(adornee, tagPart, color, labelText, showTag, showDist, isPlayer, plrObj)
     if not adornee or not adornee.Parent then return end
-    local data = ESP_Objects[adornee]
-    if not data then
-        data = {}
-        ESP_Objects[adornee] = data
-    end
+    local data = ESP_Objects[adornee] or {}
+    ESP_Objects[adornee] = data
 
     if not data.Highlight or not data.Highlight.Parent then
-        data.Highlight = Create("Highlight", {
-            Name = "ZedHL",
-            DepthMode = Enum.HighlightDepthMode.AlwaysOnTop,
-        }, ESP_Folder)
+        data.Highlight = Create("Highlight", { Name = "ZedHL", DepthMode = Enum.HighlightDepthMode.AlwaysOnTop }, ESP_Folder)
     end
     data.Highlight.Adornee = adornee
     data.Highlight.FillColor = color
@@ -1107,23 +1186,8 @@ local function ApplyESP(adornee, tagPart, color, labelText, showTag, showDist, i
 
     if (showTag or showDist) and ValidPart(tagPart) then
         if not data.Billboard or not data.Billboard.Parent then
-            local bb = Create("BillboardGui", {
-                Name = "ZedTag",
-                AlwaysOnTop = true,
-                LightInfluence = 0,
-                MaxDistance = 0,
-                Size = UDim2.fromOffset(200, 22),
-                StudsOffset = Vector3.new(0, 2.65, 0),
-            }, ESP_Folder)
-            Create("TextLabel", {
-                Name = "Label",
-                Size = UDim2.fromScale(1, 1),
-                BackgroundTransparency = 1,
-                Font = Enum.Font.GothamBold,
-                TextSize = 11,
-                TextStrokeTransparency = 0.45,
-                TextStrokeColor3 = Color3.new(0, 0, 0),
-            }, bb)
+            local bb = Create("BillboardGui", { Name = "ZedTag", AlwaysOnTop = true, LightInfluence = 0, MaxDistance = 0, Size = UDim2.fromOffset(200, 22), StudsOffset = Vector3.new(0, 2.65, 0) }, ESP_Folder)
+            Create("TextLabel", { Name = "Label", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Font = Enum.Font.GothamBold, TextSize = 11, TextStrokeTransparency = 0.45, TextStrokeColor3 = Color3.new(0, 0, 0) }, bb)
             data.Billboard = bb
         end
         data.Billboard.Adornee = tagPart
@@ -1145,19 +1209,8 @@ local function ApplyESP(adornee, tagPart, color, labelText, showTag, showDist, i
         local imageId = GetItemImageId(itemName)
         if ValidPart(torso) and imageId then
             if not data.ItemIcon or not data.ItemIcon.Parent then
-                local icon = Create("BillboardGui", {
-                    Name = "ZedItem",
-                    AlwaysOnTop = true,
-                    LightInfluence = 0,
-                    MaxDistance = 0,
-                    Size = UDim2.fromOffset(22, 22),
-                    StudsOffset = Vector3.new(0, 0, -1.6),
-                }, ESP_Folder)
-                Create("ImageLabel", {
-                    Name = "Img",
-                    Size = UDim2.fromScale(1, 1),
-                    BackgroundTransparency = 1,
-                }, icon)
+                local icon = Create("BillboardGui", { Name = "ZedItem", AlwaysOnTop = true, LightInfluence = 0, MaxDistance = 0, Size = UDim2.fromOffset(22, 22), StudsOffset = Vector3.new(0, 0, -1.6) }, ESP_Folder)
+                Create("ImageLabel", { Name = "Img", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1 }, icon)
                 data.ItemIcon = icon
             end
             data.ItemIcon.Adornee = torso
@@ -1174,15 +1227,11 @@ local function ApplyESP(adornee, tagPart, color, labelText, showTag, showDist, i
 end
 
 -- ============================================================
--- WORLD REGISTRY (Event-Driven + BasePart Late-Load + Map/Map1)
+-- WORLD REGISTRY
 -- ============================================================
 local ValidCats = {
-    Generator = "Generator",
-    Hook = "Hook",
-    Gate = "Gate",
-    Window = "Window",
-    Palletwrong = "Palletwrong",
-    Pallet = "Palletwrong",
+    Generator = "Generator", Hook = "Hook", Gate = "Gate",
+    Window = "Window", Palletwrong = "Palletwrong", Pallet = "Palletwrong", Newpallet = "Palletwrong",
 }
 
 local function TryRegisterModel(model)
@@ -1190,17 +1239,12 @@ local function TryRegisterModel(model)
     local cat = ValidCats[model.Name]
     if not cat then
         local lower = model.Name:lower()
-        if lower:find("scp") or lower:find("zombie") then
-            cat = "SCPZombie"
-        elseif lower:find("pallet") then
-            cat = "Palletwrong"
-        end
+        if lower:find("scp") or lower:find("zombie") then cat = "SCPZombie"
+        elseif lower:find("pallet") then cat = "Palletwrong" end
     end
     if cat and not WorldReg[cat][model] then
         local part = PickWorldPart(model, cat)
-        if ValidPart(part) then
-            WorldReg[cat][model] = part
-        end
+        if ValidPart(part) then WorldReg[cat][model] = part end
     end
 end
 
@@ -1213,9 +1257,7 @@ local function RegisterWorldObj(obj)
         while parent and parent ~= workspace do
             if parent:IsA("Model") then
                 TryRegisterModel(parent)
-                if ValidCats[parent.Name] or parent.Name:lower():find("pallet") then
-                    break
-                end
+                if ValidCats[parent.Name] or parent.Name:lower():find("pallet") then break end
             end
             parent = parent.Parent
         end
@@ -1224,327 +1266,88 @@ end
 
 local function ScanMapRoots()
     local roots = {}
-    local m1 = workspace:FindFirstChild("Map")
-    local m2 = workspace:FindFirstChild("Map1")
-    if m1 then table.insert(roots, m1) end
-    if m2 then table.insert(roots, m2) end
+    for _, n in ipairs({ "Map", "Map1" }) do
+        local m = workspace:FindFirstChild(n)
+        if m then table.insert(roots, m) end
+    end
     if #roots == 0 then table.insert(roots, workspace) end
-
     for _, root in ipairs(roots) do
-        for _, obj in ipairs(root:GetDescendants()) do
-            RegisterWorldObj(obj)
-        end
+        for _, obj in ipairs(root:GetDescendants()) do RegisterWorldObj(obj) end
     end
 end
-
 ScanMapRoots()
+
 local DescAddedConn = workspace.DescendantAdded:Connect(function(obj)
     RegisterWorldObj(obj)
     if obj:IsA("Folder") and (obj.Name == "Map" or obj.Name == "Map1") then
         task.delay(0.5, ScanMapRoots)
     end
 end)
-
 local DescRemovedConn = workspace.DescendantRemoving:Connect(function(obj)
     for _, tbl in pairs(WorldReg) do
-        if tbl[obj] then
-            ClearESP(obj)
-            tbl[obj] = nil
-        end
+        if tbl[obj] then ClearESP(obj); tbl[obj] = nil end
     end
 end)
 
 -- ============================================================
--- ROOT SCREEN GUI
+-- ROOT UI (Purple Dahlia + Floating Z + Side Dropdown)
 -- ============================================================
-local ScreenGui = Create("ScreenGui", {
-    Name = "ZedHubUI",
-    ResetOnSpawn = false,
-    ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
-}, ParentGui)
+local ScreenGui = Create("ScreenGui", { Name = "ZedHubUI", ResetOnSpawn = false, ZIndexBehavior = Enum.ZIndexBehavior.Sibling }, ParentGui)
 
--- Floating Minimize Button
-local MiniContainer = Create("Frame", {
-    Name = "ZedHubMini",
-    Size = UDim2.fromOffset(62, 62),
-    Position = UDim2.new(0, 20, 0.25, 0),
-    BackgroundTransparency = 1,
-    Visible = false,
-    ZIndex = 100,
-}, ScreenGui)
-
-local RainbowHalo = Create("Frame", {
-    Size = UDim2.fromScale(1, 1),
-    AnchorPoint = Vector2.new(0.5, 0.5),
-    Position = UDim2.fromScale(0.5, 0.5),
-    BackgroundColor3 = Color3.new(1, 1, 1),
-    BackgroundTransparency = 0.55,
-    ZIndex = 100,
-}, MiniContainer)
+local MiniContainer = Create("Frame", { Name = "ZedHubMini", Size = UDim2.fromOffset(62, 62), Position = UDim2.new(0, 20, 0.25, 0), BackgroundTransparency = 1, Visible = false, ZIndex = 100 }, ScreenGui)
+local RainbowHalo = Create("Frame", { Size = UDim2.fromScale(1, 1), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), BackgroundColor3 = Color3.new(1, 1, 1), BackgroundTransparency = 0.55, ZIndex = 100 }, MiniContainer)
 Corner(RainbowHalo, 999)
-
-local HaloGrad = Create("UIGradient", {
-    Color = ColorSequence.new({
-        ColorSequenceKeypoint.new(0.00, Color3.fromRGB(255, 64, 129)),
-        ColorSequenceKeypoint.new(0.25, Color3.fromRGB(168, 85, 247)),
-        ColorSequenceKeypoint.new(0.50, Color3.fromRGB(56, 189, 248)),
-        ColorSequenceKeypoint.new(0.75, Color3.fromRGB(52, 211, 153)),
-        ColorSequenceKeypoint.new(1.00, Color3.fromRGB(255, 64, 129)),
-    })
-}, RainbowHalo)
+local HaloGrad = Create("UIGradient", { Color = ColorSequence.new({ ColorSequenceKeypoint.new(0, Color3.fromRGB(255,64,129)), ColorSequenceKeypoint.new(0.25, Color3.fromRGB(168,85,247)), ColorSequenceKeypoint.new(0.5, Color3.fromRGB(56,189,248)), ColorSequenceKeypoint.new(0.75, Color3.fromRGB(52,211,153)), ColorSequenceKeypoint.new(1, Color3.fromRGB(255,64,129)) }) }, RainbowHalo)
 table.insert(RainbowGradients, HaloGrad)
 
-local MiniBtn = Create("TextButton", {
-    Size = UDim2.fromOffset(50, 50),
-    AnchorPoint = Vector2.new(0.5, 0.5),
-    Position = UDim2.fromScale(0.5, 0.5),
-    BackgroundColor3 = Color3.fromRGB(26, 10, 40),
-    BackgroundTransparency = 0.08,
-    Text = "",
-    AutoButtonColor = false,
-    ZIndex = 101,
-}, MiniContainer)
+local MiniBtn = Create("TextButton", { Size = UDim2.fromOffset(50, 50), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), BackgroundColor3 = Color3.fromRGB(26, 10, 40), BackgroundTransparency = 0.08, Text = "", AutoButtonColor = false, ZIndex = 101 }, MiniContainer)
 Corner(MiniBtn, 999)
-
-local OuterRing = Create("Frame", {
-    Size = UDim2.fromOffset(42, 42),
-    AnchorPoint = Vector2.new(0.5, 0.5),
-    Position = UDim2.fromScale(0.5, 0.5),
-    BackgroundTransparency = 1,
-    ZIndex = 102,
-}, MiniBtn)
-Corner(OuterRing, 999)
-Stroke(OuterRing, Color3.fromRGB(192, 132, 252), 1.4, 0.25)
-
-local InnerRing = Create("Frame", {
-    Size = UDim2.fromOffset(36, 36),
-    AnchorPoint = Vector2.new(0.5, 0.5),
-    Position = UDim2.fromScale(0.5, 0.5),
-    BackgroundTransparency = 1,
-    ZIndex = 102,
-}, MiniBtn)
-Corner(InnerRing, 999)
-Stroke(InnerRing, Color3.fromRGB(147, 51, 234), 1.0, 0.4)
-
-Create("TextLabel", {
-    Size = UDim2.fromScale(1, 1),
-    BackgroundTransparency = 1,
-    Text = "Z",
-    TextColor3 = Color3.fromRGB(216, 140, 255),
-    TextSize = 26,
-    Font = Enum.Font.Bodoni,
-    TextStrokeColor3 = Color3.fromRGB(168, 85, 247),
-    TextStrokeTransparency = 0.6,
-    ZIndex = 103,
-}, MiniBtn)
-
+local OuterRing = Create("Frame", { Size = UDim2.fromOffset(42, 42), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), BackgroundTransparency = 1, ZIndex = 102 }, MiniBtn)
+Corner(OuterRing, 999); Stroke(OuterRing, Color3.fromRGB(192, 132, 252), 1.4, 0.25)
+local InnerRing = Create("Frame", { Size = UDim2.fromOffset(36, 36), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), BackgroundTransparency = 1, ZIndex = 102 }, MiniBtn)
+Corner(InnerRing, 999); Stroke(InnerRing, Color3.fromRGB(147, 51, 234), 1.0, 0.4)
+Create("TextLabel", { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Text = "Z", TextColor3 = Color3.fromRGB(216, 140, 255), TextSize = 26, Font = Enum.Font.Bodoni, TextStrokeColor3 = Color3.fromRGB(168, 85, 247), TextStrokeTransparency = 0.6, ZIndex = 103 }, MiniBtn)
 MakeDraggable(MiniBtn, MiniContainer)
 
--- Main Window
-local MainFrame = Create("Frame", {
-    Name = "MainFrame",
-    Size = UDim2.fromOffset(600, 350),
-    Position = UDim2.fromScale(0.5, 0.5),
-    AnchorPoint = Vector2.new(0.5, 0.5),
-    BackgroundColor3 = Theme.BgMain,
-    BackgroundTransparency = 0.18,
-    ClipsDescendants = true,
-}, ScreenGui)
-Corner(MainFrame, 12)
-AddRainbowBorder(MainFrame, 2)
+local MainFrame = Create("Frame", { Name = "MainFrame", Size = UDim2.fromOffset(600, 350), Position = UDim2.fromScale(0.5, 0.5), AnchorPoint = Vector2.new(0.5, 0.5), BackgroundColor3 = Theme.BgMain, BackgroundTransparency = 0.18, ClipsDescendants = true }, ScreenGui)
+Corner(MainFrame, 12); AddRainbowBorder(MainFrame, 2)
 
--- Topbar
-local Topbar = Create("Frame", {
-    Size = UDim2.new(1, 0, 0, 42),
-    BackgroundColor3 = Theme.BgSidebar,
-    BackgroundTransparency = 0.2,
-    BorderSizePixel = 0,
-}, MainFrame)
+local Topbar = Create("Frame", { Size = UDim2.new(1, 0, 0, 42), BackgroundColor3 = Theme.BgSidebar, BackgroundTransparency = 0.2, BorderSizePixel = 0 }, MainFrame)
 MakeDraggable(Topbar, MainFrame)
-
-Create("Frame", {
-    Size = UDim2.new(1, 0, 0, 1),
-    Position = UDim2.new(0, 0, 1, -1),
-    BackgroundColor3 = Theme.Border,
-    BackgroundTransparency = 0.4,
-    BorderSizePixel = 0,
-}, Topbar)
-
-Create("TextLabel", {
-    Size = UDim2.fromOffset(88, 42),
-    Position = UDim2.fromOffset(16, 0),
-    BackgroundTransparency = 1,
-    Text = "ZedHub",
-    TextColor3 = Theme.TextWhite,
-    TextSize = 18,
-    Font = Enum.Font.GothamBold,
-    TextXAlignment = Enum.TextXAlignment.Left,
-}, Topbar)
-
-local Badge = Create("Frame", {
-    Size = UDim2.fromOffset(118, 22),
-    Position = UDim2.fromOffset(96, 10),
-    BackgroundColor3 = Theme.BadgePurple,
-    BackgroundTransparency = 0.15,
-}, Topbar)
+Create("Frame", { Size = UDim2.new(1, 0, 0, 1), Position = UDim2.new(0, 0, 1, -1), BackgroundColor3 = Theme.Border, BackgroundTransparency = 0.4, BorderSizePixel = 0 }, Topbar)
+Create("TextLabel", { Size = UDim2.fromOffset(88, 42), Position = UDim2.fromOffset(16, 0), BackgroundTransparency = 1, Text = "ZedHub", TextColor3 = Theme.TextWhite, TextSize = 18, Font = Enum.Font.GothamBold, TextXAlignment = Enum.TextXAlignment.Left }, Topbar)
+local Badge = Create("Frame", { Size = UDim2.fromOffset(118, 22), Position = UDim2.fromOffset(96, 10), BackgroundColor3 = Theme.BadgePurple, BackgroundTransparency = 0.15 }, Topbar)
 Corner(Badge, 11)
-Create("TextLabel", {
-    Size = UDim2.fromScale(1, 1),
-    BackgroundTransparency = 1,
-    Text = "Violence District",
-    TextColor3 = Theme.TextWhite,
-    TextSize = 10,
-    Font = Enum.Font.GothamSemibold,
-}, Badge)
+Create("TextLabel", { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Text = "Violence District", TextColor3 = Theme.TextWhite, TextSize = 10, Font = Enum.Font.GothamSemibold }, Badge)
 
-local FpsPill = Create("Frame", {
-    Size = UDim2.fromOffset(64, 22),
-    Position = UDim2.new(1, -136, 0, 10),
-    BackgroundColor3 = Theme.BgCard,
-    BackgroundTransparency = 0.25,
-}, Topbar)
-Corner(FpsPill, 11)
-Stroke(FpsPill, Theme.Border, 1, 0.3)
-local FpsLabel = Create("TextLabel", {
-    Size = UDim2.fromScale(1, 1),
-    BackgroundTransparency = 1,
-    Text = "60 FPS",
-    TextColor3 = Color3.fromRGB(250, 204, 21),
-    TextSize = 11,
-    Font = Enum.Font.GothamBold,
-}, FpsPill)
+local FpsPill = Create("Frame", { Size = UDim2.fromOffset(64, 22), Position = UDim2.new(1, -136, 0, 10), BackgroundColor3 = Theme.BgCard, BackgroundTransparency = 0.25 }, Topbar)
+Corner(FpsPill, 11); Stroke(FpsPill, Theme.Border, 1, 0.3)
+local FpsLabel = Create("TextLabel", { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Text = "60 FPS", TextColor3 = Color3.fromRGB(250, 204, 21), TextSize = 11, Font = Enum.Font.GothamBold }, FpsPill)
 
-local MinBtn = Create("TextButton", {
-    Size = UDim2.fromOffset(26, 26),
-    Position = UDim2.new(1, -64, 0, 8),
-    BackgroundTransparency = 1,
-    Text = "–",
-    TextColor3 = Theme.TextWhite,
-    TextSize = 18,
-    Font = Enum.Font.GothamBold,
-}, Topbar)
+local MinBtn = Create("TextButton", { Size = UDim2.fromOffset(26, 26), Position = UDim2.new(1, -64, 0, 8), BackgroundTransparency = 1, Text = "–", TextColor3 = Theme.TextWhite, TextSize = 18, Font = Enum.Font.GothamBold }, Topbar)
+local CloseBtn = Create("TextButton", { Size = UDim2.fromOffset(26, 26), Position = UDim2.new(1, -34, 0, 8), BackgroundTransparency = 1, Text = "×", TextColor3 = Theme.TextWhite, TextSize = 20, Font = Enum.Font.GothamBold }, Topbar)
 
-local CloseBtn = Create("TextButton", {
-    Size = UDim2.fromOffset(26, 26),
-    Position = UDim2.new(1, -34, 0, 8),
-    BackgroundTransparency = 1,
-    Text = "×",
-    TextColor3 = Theme.TextWhite,
-    TextSize = 20,
-    Font = Enum.Font.GothamBold,
-}, Topbar)
-
--- Sidebar
-local Sidebar = Create("Frame", {
-    Size = UDim2.new(0, 122, 1, -42),
-    Position = UDim2.fromOffset(0, 42),
-    BackgroundColor3 = Theme.BgSidebar,
-    BackgroundTransparency = 0.25,
-    BorderSizePixel = 0,
-}, MainFrame)
-
-Create("Frame", {
-    Size = UDim2.new(0, 1, 1, 0),
-    Position = UDim2.new(1, -1, 0, 0),
-    BackgroundColor3 = Theme.Border,
-    BackgroundTransparency = 0.4,
-    BorderSizePixel = 0,
-}, Sidebar)
-
-local TabList = Create("Frame", {
-    Size = UDim2.new(1, 0, 1, -46),
-    Position = UDim2.fromOffset(0, 8),
-    BackgroundTransparency = 1,
-}, Sidebar)
+local Sidebar = Create("Frame", { Size = UDim2.new(0, 122, 1, -42), Position = UDim2.fromOffset(0, 42), BackgroundColor3 = Theme.BgSidebar, BackgroundTransparency = 0.25, BorderSizePixel = 0 }, MainFrame)
+Create("Frame", { Size = UDim2.new(0, 1, 1, 0), Position = UDim2.new(1, -1, 0, 0), BackgroundColor3 = Theme.Border, BackgroundTransparency = 0.4, BorderSizePixel = 0 }, Sidebar)
+local TabList = Create("Frame", { Size = UDim2.new(1, 0, 1, -46), Position = UDim2.fromOffset(0, 8), BackgroundTransparency = 1 }, Sidebar)
 Create("UIListLayout", { Padding = UDim.new(0, 2), SortOrder = Enum.SortOrder.LayoutOrder }, TabList)
 
-local UserFooter = Create("Frame", {
-    Size = UDim2.new(1, 0, 0, 40),
-    Position = UDim2.new(0, 0, 1, -40),
-    BackgroundTransparency = 1,
-}, Sidebar)
-Create("Frame", {
-    Size = UDim2.new(1, 0, 0, 1),
-    BackgroundColor3 = Theme.Border,
-    BackgroundTransparency = 0.4,
-    BorderSizePixel = 0,
-}, UserFooter)
-local StatusDot = Create("Frame", {
-    Size = UDim2.fromOffset(8, 8),
-    Position = UDim2.fromOffset(12, 16),
-    BackgroundColor3 = Theme.Success,
-}, UserFooter)
+local UserFooter = Create("Frame", { Size = UDim2.new(1, 0, 0, 40), Position = UDim2.new(0, 0, 1, -40), BackgroundTransparency = 1 }, Sidebar)
+Create("Frame", { Size = UDim2.new(1, 0, 0, 1), BackgroundColor3 = Theme.Border, BackgroundTransparency = 0.4, BorderSizePixel = 0 }, UserFooter)
+local StatusDot = Create("Frame", { Size = UDim2.fromOffset(8, 8), Position = UDim2.fromOffset(12, 16), BackgroundColor3 = Theme.Success }, UserFooter)
 Corner(StatusDot, 4)
-Create("TextLabel", {
-    Size = UDim2.new(1, -30, 1, 0),
-    Position = UDim2.fromOffset(26, 0),
-    BackgroundTransparency = 1,
-    Text = LocalPlayer.Name,
-    TextColor3 = Theme.TextWhite,
-    TextSize = 11,
-    Font = Enum.Font.GothamSemibold,
-    TextXAlignment = Enum.TextXAlignment.Left,
-    TextTruncate = Enum.TextTruncate.AtEnd,
-}, UserFooter)
+Create("TextLabel", { Size = UDim2.new(1, -30, 1, 0), Position = UDim2.fromOffset(26, 0), BackgroundTransparency = 1, Text = LocalPlayer.Name, TextColor3 = Theme.TextWhite, TextSize = 11, Font = Enum.Font.GothamSemibold, TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd }, UserFooter)
 
--- Content Area
-local ContentArea = Create("Frame", {
-    Size = UDim2.new(1, -122, 1, -42),
-    Position = UDim2.fromOffset(122, 42),
-    BackgroundTransparency = 1,
-}, MainFrame)
+local ContentArea = Create("Frame", { Size = UDim2.new(1, -122, 1, -42), Position = UDim2.fromOffset(122, 42), BackgroundTransparency = 1 }, MainFrame)
 
--- Backdrop & Side Pop-up
-local PopupBackdrop = Create("TextButton", {
-    Name = "DropdownBackdrop",
-    Size = UDim2.new(1, 0, 1, -42),
-    Position = UDim2.fromOffset(0, 42),
-    BackgroundTransparency = 1,
-    Text = "",
-    Visible = false,
-    ZIndex = 49,
-}, MainFrame)
+local PopupBackdrop = Create("TextButton", { Name = "DropdownBackdrop", Size = UDim2.new(1, 0, 1, -42), Position = UDim2.fromOffset(0, 42), BackgroundTransparency = 1, Text = "", Visible = false, ZIndex = 49 }, MainFrame)
+local PopupOverlay = Create("Frame", { Name = "DropdownPopupOverlay", Size = UDim2.new(0, 210, 1, -56), Position = UDim2.new(1, -218, 0, 48), BackgroundColor3 = Color3.fromRGB(28, 12, 42), BackgroundTransparency = 0.22, Visible = false, ZIndex = 50 }, MainFrame)
+Corner(PopupOverlay, 10); AddRainbowBorder(PopupOverlay, 1.8)
 
-local PopupOverlay = Create("Frame", {
-    Name = "DropdownPopupOverlay",
-    Size = UDim2.new(0, 210, 1, -56),
-    Position = UDim2.new(1, -218, 0, 48),
-    BackgroundColor3 = Color3.fromRGB(28, 12, 42),
-    BackgroundTransparency = 0.22,
-    Visible = false,
-    ZIndex = 50,
-}, MainFrame)
-Corner(PopupOverlay, 10)
-AddRainbowBorder(PopupOverlay, 1.8)
+local PopupSearch = Create("TextBox", { Size = UDim2.new(1, -16, 0, 30), Position = UDim2.fromOffset(8, 8), BackgroundColor3 = Color3.fromRGB(45, 20, 66), BackgroundTransparency = 0.35, PlaceholderText = "Search...", PlaceholderColor3 = Color3.fromRGB(216, 196, 232), Text = "", TextColor3 = Color3.fromRGB(255, 255, 255), TextSize = 12, Font = Enum.Font.Gotham, ClearTextOnFocus = false, ZIndex = 51 }, PopupOverlay)
+Corner(PopupSearch, 6); Stroke(PopupSearch, Color3.fromRGB(168, 85, 247), 1, 0.5)
 
-local PopupSearch = Create("TextBox", {
-    Size = UDim2.new(1, -16, 0, 30),
-    Position = UDim2.fromOffset(8, 8),
-    BackgroundColor3 = Color3.fromRGB(45, 20, 66),
-    BackgroundTransparency = 0.35,
-    PlaceholderText = "Search...",
-    PlaceholderColor3 = Color3.fromRGB(216, 196, 232),
-    Text = "",
-    TextColor3 = Color3.fromRGB(255, 255, 255),
-    TextSize = 12,
-    Font = Enum.Font.Gotham,
-    ClearTextOnFocus = false,
-    ZIndex = 51,
-}, PopupOverlay)
-Corner(PopupSearch, 6)
-Stroke(PopupSearch, Color3.fromRGB(168, 85, 247), 1, 0.5)
-
-local PopupScroll = Create("ScrollingFrame", {
-    Size = UDim2.new(1, -14, 1, -52),
-    Position = UDim2.fromOffset(7, 44),
-    BackgroundTransparency = 1,
-    BorderSizePixel = 0,
-    ScrollBarThickness = 3,
-    ScrollBarImageColor3 = Theme.Accent,
-    AutomaticCanvasSize = Enum.AutomaticSize.Y,
-    CanvasSize = UDim2.new(0, 0, 0, 0),
-    ZIndex = 51,
-}, PopupOverlay)
+local PopupScroll = Create("ScrollingFrame", { Size = UDim2.new(1, -14, 1, -52), Position = UDim2.fromOffset(7, 44), BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = 3, ScrollBarImageColor3 = Theme.Accent, AutomaticCanvasSize = Enum.AutomaticSize.Y, CanvasSize = UDim2.new(0, 0, 0, 0), ZIndex = 51 }, PopupOverlay)
 Create("UIListLayout", { Padding = UDim.new(0, 4), SortOrder = Enum.SortOrder.LayoutOrder }, PopupScroll)
 
 local ActivePopupBtn = nil
@@ -1558,38 +1361,25 @@ local function ClosePopup()
 end
 
 PopupBackdrop.MouseButton1Click:Connect(ClosePopup)
-
-MinBtn.MouseButton1Click:Connect(function()
-    ClosePopup()
-    MainFrame.Visible = false
-    MiniContainer.Visible = true
-end)
-
-MiniBtn.MouseButton1Click:Connect(function()
-    MiniContainer.Visible = false
-    MainFrame.Visible = true
-end)
+MinBtn.MouseButton1Click:Connect(function() ClosePopup(); MainFrame.Visible = false; MiniContainer.Visible = true end)
+MiniBtn.MouseButton1Click:Connect(function() MiniContainer.Visible = false; MainFrame.Visible = true end)
 
 CloseBtn.MouseButton1Click:Connect(function()
     ESP_Running = false
     States.HookCounter = false
     States.AutoParry = false
     ResetParryState()
-    for kChar in pairs(ParryAttached) do
-        ClearParryConnections(kChar)
-    end
+    for kChar in pairs(ParryAttached) do ClearParryConnections(kChar) end
     States.CameraFOV = 70
     States.ThirdPersonKiller = false
     States.ShiftLock = false
     States.InfinityZoom = false
-    UpdateCameraFOV()
-    UpdateThirdPerson()
-    UpdateShiftLock()
-    UpdateInfinityZoom()
+    UpdateCameraFOV(); UpdateThirdPerson(); UpdateShiftLock(); UpdateInfinityZoom()
     KYS_UpdateHookCounter(false)
     RestoreFog()
     VD_ApplyWeather("Default")
-    if RenderConn then RenderConn:Disconnect() end
+    if RenderConn then RenderConn:Disconnect(); RenderConn = nil end
+    if PopupSearchConn then PopupSearchConn:Disconnect(); PopupSearchConn = nil end
     if DescAddedConn then DescAddedConn:Disconnect() end
     if DescRemovedConn then DescRemovedConn:Disconnect() end
     ClearAllESP()
@@ -1600,155 +1390,50 @@ end)
 -- Sistem Tab
 local Tabs = {}
 local function CreateTab(name, order)
-    local Btn = Create("TextButton", {
-        Size = UDim2.new(1, 0, 0, 32),
-        BackgroundColor3 = Theme.BgCard,
-        BackgroundTransparency = 1,
-        Text = "",
-        LayoutOrder = order,
-    }, TabList)
-
-    local Indicator = Create("Frame", {
-        Size = UDim2.new(0, 3, 0, 18),
-        Position = UDim2.fromOffset(0, 7),
-        BackgroundColor3 = Theme.Accent,
-        Visible = false,
-    }, Btn)
+    local Btn = Create("TextButton", { Size = UDim2.new(1, 0, 0, 32), BackgroundColor3 = Theme.BgCard, BackgroundTransparency = 1, Text = "", LayoutOrder = order }, TabList)
+    local Indicator = Create("Frame", { Size = UDim2.new(0, 3, 0, 18), Position = UDim2.fromOffset(0, 7), BackgroundColor3 = Theme.Accent, Visible = false }, Btn)
     Corner(Indicator, 2)
-
-    local Label = Create("TextLabel", {
-        Size = UDim2.new(1, -18, 1, 0),
-        Position = UDim2.fromOffset(14, 0),
-        BackgroundTransparency = 1,
-        Text = name,
-        TextColor3 = Theme.TextMuted,
-        TextSize = 12,
-        Font = Enum.Font.GothamMedium,
-        TextXAlignment = Enum.TextXAlignment.Left,
-    }, Btn)
-
-    local Page = Create("ScrollingFrame", {
-        Size = UDim2.new(1, -16, 1, -14),
-        Position = UDim2.fromOffset(8, 7),
-        BackgroundTransparency = 1,
-        BorderSizePixel = 0,
-        ScrollBarThickness = 3,
-        ScrollBarImageColor3 = Theme.Accent,
-        CanvasSize = UDim2.new(0, 0, 0, 0),
-        AutomaticCanvasSize = Enum.AutomaticSize.Y,
-        Visible = false,
-    }, ContentArea)
-
+    local Label = Create("TextLabel", { Size = UDim2.new(1, -18, 1, 0), Position = UDim2.fromOffset(14, 0), BackgroundTransparency = 1, Text = name, TextColor3 = Theme.TextMuted, TextSize = 12, Font = Enum.Font.GothamMedium, TextXAlignment = Enum.TextXAlignment.Left }, Btn)
+    local Page = Create("ScrollingFrame", { Size = UDim2.new(1, -16, 1, -14), Position = UDim2.fromOffset(8, 7), BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = 3, ScrollBarImageColor3 = Theme.Accent, CanvasSize = UDim2.new(0, 0, 0, 0), AutomaticCanvasSize = Enum.AutomaticSize.Y, Visible = false }, ContentArea)
     Create("UIListLayout", { Padding = UDim.new(0, 8), SortOrder = Enum.SortOrder.LayoutOrder }, Page)
     Create("UIPadding", { PaddingRight = UDim.new(0, 6), PaddingBottom = UDim.new(0, 8) }, Page)
 
     Tabs[name] = { Btn = Btn, Label = Label, Indicator = Indicator, Page = Page }
-
     local function Select()
         ClosePopup()
-        for _, t in pairs(Tabs) do
-            t.Page.Visible = false
-            t.Indicator.Visible = false
-            t.Label.TextColor3 = Theme.TextMuted
-            t.Btn.BackgroundTransparency = 1
-        end
-        Page.Visible = true
-        Indicator.Visible = true
-        Label.TextColor3 = Theme.TextWhite
-        Btn.BackgroundTransparency = 0.45
+        for _, t in pairs(Tabs) do t.Page.Visible = false; t.Indicator.Visible = false; t.Label.TextColor3 = Theme.TextMuted; t.Btn.BackgroundTransparency = 1 end
+        Page.Visible = true; Indicator.Visible = true; Label.TextColor3 = Theme.TextWhite; Btn.BackgroundTransparency = 0.45
     end
-
     Btn.MouseButton1Click:Connect(Select)
     return Page, Select
 end
 
 -- Komponen UI
 local function CreateAccordion(parent, title, defaultOpen)
-    local Wrapper = Create("Frame", {
-        Size = UDim2.new(1, 0, 0, 0),
-        AutomaticSize = Enum.AutomaticSize.Y,
-        BackgroundColor3 = Theme.BgCard,
-        BackgroundTransparency = 0.35,
-    }, parent)
-    Corner(Wrapper, 8)
-    Stroke(Wrapper, Theme.Border, 1, 0.35)
+    local Wrapper = Create("Frame", { Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundColor3 = Theme.BgCard, BackgroundTransparency = 0.35 }, parent)
+    Corner(Wrapper, 8); Stroke(Wrapper, Theme.Border, 1, 0.35)
     Create("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder }, Wrapper)
 
-    local Header = Create("TextButton", {
-        Size = UDim2.new(1, 0, 0, 34),
-        BackgroundTransparency = 1,
-        Text = "",
-        LayoutOrder = 1,
-    }, Wrapper)
+    local Header = Create("TextButton", { Size = UDim2.new(1, 0, 0, 34), BackgroundTransparency = 1, Text = "", LayoutOrder = 1 }, Wrapper)
+    Create("TextLabel", { Size = UDim2.new(1, -36, 1, 0), Position = UDim2.fromOffset(12, 0), BackgroundTransparency = 1, Text = title, TextColor3 = Theme.TextWhite, TextSize = 13, Font = Enum.Font.GothamBold, TextXAlignment = Enum.TextXAlignment.Left }, Header)
+    local Arrow = Create("TextLabel", { Size = UDim2.fromOffset(24, 34), Position = UDim2.new(1, -28, 0, 0), BackgroundTransparency = 1, Text = defaultOpen and "v" or ">", TextColor3 = Theme.AccentGlow, TextSize = 12, Font = Enum.Font.GothamBold }, Header)
 
-    Create("TextLabel", {
-        Size = UDim2.new(1, -36, 1, 0),
-        Position = UDim2.fromOffset(12, 0),
-        BackgroundTransparency = 1,
-        Text = title,
-        TextColor3 = Theme.TextWhite,
-        TextSize = 13,
-        Font = Enum.Font.GothamBold,
-        TextXAlignment = Enum.TextXAlignment.Left,
-    }, Header)
-
-    local Arrow = Create("TextLabel", {
-        Size = UDim2.fromOffset(24, 34),
-        Position = UDim2.new(1, -28, 0, 0),
-        BackgroundTransparency = 1,
-        Text = defaultOpen and "v" or ">",
-        TextColor3 = Theme.AccentGlow,
-        TextSize = 12,
-        Font = Enum.Font.GothamBold,
-    }, Header)
-
-    local Body = Create("Frame", {
-        Size = UDim2.new(1, 0, 0, 0),
-        AutomaticSize = Enum.AutomaticSize.Y,
-        BackgroundTransparency = 1,
-        Visible = defaultOpen or false,
-        LayoutOrder = 2,
-    }, Wrapper)
-
+    local Body = Create("Frame", { Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, Visible = defaultOpen or false, LayoutOrder = 2 }, Wrapper)
     Create("UIListLayout", { Padding = UDim.new(0, 7), SortOrder = Enum.SortOrder.LayoutOrder }, Body)
     Create("UIPadding", { PaddingLeft = UDim.new(0, 12), PaddingRight = UDim.new(0, 12), PaddingTop = UDim.new(0, 2), PaddingBottom = UDim.new(0, 10) }, Body)
 
-    Header.MouseButton1Click:Connect(function()
-        Body.Visible = not Body.Visible
-        Arrow.Text = Body.Visible and "v" or ">"
-    end)
-
+    Header.MouseButton1Click:Connect(function() Body.Visible = not Body.Visible; Arrow.Text = Body.Visible and "v" or ">" end)
     return Body
 end
 
 local function AddToggle(parent, text, default, callback)
     local Row = Create("Frame", { Size = UDim2.new(1, 0, 0, 26), BackgroundTransparency = 1 }, parent)
-    Create("TextLabel", {
-        Size = UDim2.new(1, -50, 1, 0),
-        BackgroundTransparency = 1,
-        Text = text,
-        TextColor3 = Theme.TextWhite,
-        TextSize = 12,
-        Font = Enum.Font.Gotham,
-        TextXAlignment = Enum.TextXAlignment.Left,
-    }, Row)
-
+    Create("TextLabel", { Size = UDim2.new(1, -50, 1, 0), BackgroundTransparency = 1, Text = text, TextColor3 = Theme.TextWhite, TextSize = 12, Font = Enum.Font.Gotham, TextXAlignment = Enum.TextXAlignment.Left }, Row)
     local state = default or false
-    local Switch = Create("TextButton", {
-        Size = UDim2.fromOffset(40, 20),
-        Position = UDim2.new(1, -40, 0.5, -10),
-        BackgroundColor3 = state and Theme.Accent or Theme.ToggleOff,
-        Text = "",
-    }, Row)
+    local Switch = Create("TextButton", { Size = UDim2.fromOffset(40, 20), Position = UDim2.new(1, -40, 0.5, -10), BackgroundColor3 = state and Theme.Accent or Theme.ToggleOff, Text = "" }, Row)
     Corner(Switch, 10)
-
-    local Knob = Create("Frame", {
-        Size = UDim2.fromOffset(14, 14),
-        Position = state and UDim2.fromOffset(23, 3) or UDim2.fromOffset(3, 3),
-        BackgroundColor3 = Theme.TextWhite,
-    }, Switch)
+    local Knob = Create("Frame", { Size = UDim2.fromOffset(14, 14), Position = state and UDim2.fromOffset(23, 3) or UDim2.fromOffset(3, 3), BackgroundColor3 = Theme.TextWhite }, Switch)
     Corner(Knob, 7)
-
     Switch.MouseButton1Click:Connect(function()
         state = not state
         TweenService:Create(Switch, TweenInfo.new(0.15), { BackgroundColor3 = state and Theme.Accent or Theme.ToggleOff }):Play()
@@ -1759,140 +1444,45 @@ end
 
 local function AddButton(parent, labelText, btnText, isPrimary, callback)
     local Row = Create("Frame", { Size = UDim2.new(1, 0, 0, 30), BackgroundTransparency = 1 }, parent)
-    Create("TextLabel", {
-        Size = UDim2.new(0.55, 0, 1, 0),
-        BackgroundTransparency = 1,
-        Text = labelText,
-        TextColor3 = Theme.TextWhite,
-        TextSize = 12,
-        Font = Enum.Font.Gotham,
-        TextXAlignment = Enum.TextXAlignment.Left,
-    }, Row)
-
-    local Btn = Create("TextButton", {
-        Size = UDim2.new(0.42, 0, 0, 26),
-        Position = UDim2.new(0.58, 0, 0.5, -13),
-        BackgroundColor3 = isPrimary and Theme.Accent or Theme.BgInput,
-        BackgroundTransparency = isPrimary and 0.1 or 0.3,
-        Text = btnText,
-        TextColor3 = Theme.TextWhite,
-        TextSize = 12,
-        Font = Enum.Font.GothamBold,
-    }, Row)
+    Create("TextLabel", { Size = UDim2.new(0.55, 0, 1, 0), BackgroundTransparency = 1, Text = labelText, TextColor3 = Theme.TextWhite, TextSize = 12, Font = Enum.Font.Gotham, TextXAlignment = Enum.TextXAlignment.Left }, Row)
+    local Btn = Create("TextButton", { Size = UDim2.new(0.42, 0, 0, 26), Position = UDim2.new(0.58, 0, 0.5, -13), BackgroundColor3 = isPrimary and Theme.Accent or Theme.BgInput, BackgroundTransparency = isPrimary and 0.1 or 0.3, Text = btnText, TextColor3 = Theme.TextWhite, TextSize = 12, Font = Enum.Font.GothamBold }, Row)
     Corner(Btn, 6)
     if not isPrimary then Stroke(Btn, Theme.Border, 1, 0.3) end
-
-    Btn.MouseButton1Click:Connect(function()
-        if callback then callback() end
-    end)
+    Btn.MouseButton1Click:Connect(function() if callback then callback() end end)
 end
 
 local function AddInput(parent, labelText, placeholder, defaultVal, callback)
     local Row = Create("Frame", { Size = UDim2.new(1, 0, 0, 28), BackgroundTransparency = 1 }, parent)
-    Create("TextLabel", {
-        Size = UDim2.new(0.55, 0, 1, 0),
-        BackgroundTransparency = 1,
-        Text = labelText,
-        TextColor3 = Theme.TextWhite,
-        TextSize = 12,
-        Font = Enum.Font.Gotham,
-        TextXAlignment = Enum.TextXAlignment.Left,
-    }, Row)
-
-    local Box = Create("TextBox", {
-        Size = UDim2.new(0.42, 0, 0, 24),
-        Position = UDim2.new(0.58, 0, 0.5, -12),
-        BackgroundColor3 = Theme.BgInput,
-        BackgroundTransparency = 0.25,
-        PlaceholderText = placeholder or "",
-        PlaceholderColor3 = Theme.TextMuted,
-        Text = defaultVal or "",
-        TextColor3 = Theme.TextWhite,
-        TextSize = 12,
-        Font = Enum.Font.GothamMedium,
-        ClearTextOnFocus = false,
-    }, Row)
-    Corner(Box, 6)
-    Stroke(Box, Theme.Border, 1, 0.35)
-
-    Box.FocusLost:Connect(function()
-        if callback then callback(Box.Text) end
-    end)
+    Create("TextLabel", { Size = UDim2.new(0.55, 0, 1, 0), BackgroundTransparency = 1, Text = labelText, TextColor3 = Theme.TextWhite, TextSize = 12, Font = Enum.Font.Gotham, TextXAlignment = Enum.TextXAlignment.Left }, Row)
+    local Box = Create("TextBox", { Size = UDim2.new(0.42, 0, 0, 24), Position = UDim2.new(0.58, 0, 0.5, -12), BackgroundColor3 = Theme.BgInput, BackgroundTransparency = 0.25, PlaceholderText = placeholder or "", PlaceholderColor3 = Theme.TextMuted, Text = defaultVal or "", TextColor3 = Theme.TextWhite, TextSize = 12, Font = Enum.Font.GothamMedium, ClearTextOnFocus = false }, Row)
+    Corner(Box, 6); Stroke(Box, Theme.Border, 1, 0.35)
+    Box.FocusLost:Connect(function() if callback then callback(Box.Text) end end)
 end
 
 local function AddDropdown(parent, labelText, options, defaultText, callback, multiSelect)
     local Row = Create("Frame", { Size = UDim2.new(1, 0, 0, 28), BackgroundTransparency = 1 }, parent)
-
-    Create("TextLabel", {
-        Size = UDim2.new(0.55, 0, 1, 0),
-        BackgroundTransparency = 1,
-        Text = labelText,
-        TextColor3 = Theme.TextWhite,
-        TextSize = 12,
-        Font = Enum.Font.Gotham,
-        TextXAlignment = Enum.TextXAlignment.Left,
-    }, Row)
-
-    local DropBtn = Create("TextButton", {
-        Size = UDim2.new(0.42, 0, 0, 24),
-        Position = UDim2.new(0.58, 0, 0.5, -12),
-        BackgroundColor3 = Theme.BgInput,
-        BackgroundTransparency = 0.25,
-        Text = (defaultText or "Select") .. "  >",
-        TextColor3 = Theme.TextWhite,
-        TextSize = 11,
-        Font = Enum.Font.GothamMedium,
-        TextTruncate = Enum.TextTruncate.AtEnd,
-    }, Row)
-    Corner(DropBtn, 6)
-    Stroke(DropBtn, Theme.Border, 1, 0.35)
+    Create("TextLabel", { Size = UDim2.new(0.55, 0, 1, 0), BackgroundTransparency = 1, Text = labelText, TextColor3 = Theme.TextWhite, TextSize = 12, Font = Enum.Font.Gotham, TextXAlignment = Enum.TextXAlignment.Left }, Row)
+    local DropBtn = Create("TextButton", { Size = UDim2.new(0.42, 0, 0, 24), Position = UDim2.new(0.58, 0, 0.5, -12), BackgroundColor3 = Theme.BgInput, BackgroundTransparency = 0.25, Text = (defaultText or "Select") .. "  >", TextColor3 = Theme.TextWhite, TextSize = 11, Font = Enum.Font.GothamMedium, TextTruncate = Enum.TextTruncate.AtEnd }, Row)
+    Corner(DropBtn, 6); Stroke(DropBtn, Theme.Border, 1, 0.35)
 
     local selectedMap = {}
-
     local function OpenPopup()
-        if PopupOverlay.Visible and ActivePopupBtn == DropBtn then
-            ClosePopup()
-            return
-        end
-
-        ActivePopupBtn = DropBtn
-        PopupBackdrop.Visible = true
-        PopupOverlay.Visible = true
-        PopupSearch.Text = ""
-
-        for _, child in ipairs(PopupScroll:GetChildren()) do
-            if child:IsA("TextButton") then
-                child:Destroy()
-            end
-        end
-
+        if PopupOverlay.Visible and ActivePopupBtn == DropBtn then ClosePopup(); return end
+        ActivePopupBtn = DropBtn; PopupBackdrop.Visible = true; PopupOverlay.Visible = true; PopupSearch.Text = ""
+        for _, child in ipairs(PopupScroll:GetChildren()) do if child:IsA("TextButton") then child:Destroy() end end
         local itemButtons = {}
         for _, opt in ipairs(options) do
             local isSel = selectedMap[opt] == true
-            local ItemBtn = Create("TextButton", {
-                Size = UDim2.new(1, -4, 0, 28),
-                BackgroundColor3 = Color3.fromRGB(126, 34, 206),
-                BackgroundTransparency = isSel and 0.45 or 0.85,
-                Text = (isSel and "  [x] " or "  [ ] ") .. opt,
-                TextColor3 = Color3.fromRGB(255, 255, 255),
-                TextSize = 12,
-                Font = Enum.Font.Gotham,
-                TextXAlignment = Enum.TextXAlignment.Left,
-                ZIndex = 52,
-            }, PopupScroll)
+            local ItemBtn = Create("TextButton", { Size = UDim2.new(1, -4, 0, 28), BackgroundColor3 = Color3.fromRGB(126, 34, 206), BackgroundTransparency = isSel and 0.45 or 0.85, Text = (isSel and "  [x] " or "  [ ] ") .. opt, TextColor3 = Color3.fromRGB(255, 255, 255), TextSize = 12, Font = Enum.Font.Gotham, TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 52 }, PopupScroll)
             Corner(ItemBtn, 6)
-
             ItemBtn.MouseButton1Click:Connect(function()
                 if multiSelect then
                     selectedMap[opt] = not selectedMap[opt]
                     local nowSel = selectedMap[opt]
                     ItemBtn.Text = (nowSel and "  [x] " or "  [ ] ") .. opt
                     ItemBtn.BackgroundTransparency = nowSel and 0.45 or 0.85
-
                     local chosen = {}
-                    for k, v in pairs(selectedMap) do
-                        if v then table.insert(chosen, k) end
-                    end
+                    for k, v in pairs(selectedMap) do if v then table.insert(chosen, k) end end
                     DropBtn.Text = (#chosen > 0 and table.concat(chosen, ", ") or (defaultText or "Select")) .. "  >"
                     if callback then callback(chosen) end
                 else
@@ -1902,24 +1492,19 @@ local function AddDropdown(parent, labelText, options, defaultText, callback, mu
                     if callback then callback(opt) end
                 end
             end)
-
             table.insert(itemButtons, { btn = ItemBtn, lower = opt:lower() })
         end
-
         if PopupSearchConn then PopupSearchConn:Disconnect() end
         PopupSearchConn = PopupSearch:GetPropertyChangedSignal("Text"):Connect(function()
             local q = PopupSearch.Text:lower()
-            for _, item in ipairs(itemButtons) do
-                item.btn.Visible = (q == "" or item.lower:find(q, 1, true) ~= nil)
-            end
+            for _, item in ipairs(itemButtons) do item.btn.Visible = (q == "" or item.lower:find(q, 1, true) ~= nil) end
         end)
     end
-
     DropBtn.MouseButton1Click:Connect(OpenPopup)
 end
 
 -- ============================================================
--- TABS: VIOLENCE DISTRICT
+-- TABS: VIOLENCE DISTRICT (ALL FEATURES PRESERVED)
 -- ============================================================
 local InfoPage, SelectInfo = CreateTab("Info", 1)
 local VisualPage   = CreateTab("Visual", 2)
@@ -1929,73 +1514,20 @@ local AimPage      = CreateTab("Aim", 5)
 local PlayerPage   = CreateTab("Player", 6)
 
 -- 1. INFO
-local WelcomeCard = Create("Frame", {
-    Size = UDim2.new(1, 0, 0, 68),
-    BackgroundColor3 = Theme.BgCard,
-    BackgroundTransparency = 0.35,
-}, InfoPage)
-Corner(WelcomeCard, 8)
-Stroke(WelcomeCard, Theme.Border, 1, 0.35)
-
-Create("TextLabel", {
-    Size = UDim2.new(1, -24, 0, 24),
-    Position = UDim2.fromOffset(14, 12),
-    BackgroundTransparency = 1,
-    Text = "Welcome to ZedHub, " .. LocalPlayer.Name .. "!",
-    TextColor3 = Theme.TextWhite,
-    TextSize = 16,
-    Font = Enum.Font.GothamBold,
-    TextXAlignment = Enum.TextXAlignment.Left,
-}, WelcomeCard)
-
-Create("TextLabel", {
-    Size = UDim2.new(1, -24, 0, 18),
-    Position = UDim2.fromOffset(14, 38),
-    BackgroundTransparency = 1,
-    Text = "ESP V2 + Pallet + Hook + No Fog + Fullbright + Weather + Auto Parry (Anti-Lock) + Camera.",
-    TextColor3 = Theme.TextMuted,
-    TextSize = 11,
-    Font = Enum.Font.Gotham,
-    TextXAlignment = Enum.TextXAlignment.Left,
-}, WelcomeCard)
-
-Create("TextLabel", {
-    Size = UDim2.new(1, 0, 0, 20),
-    BackgroundTransparency = 1,
-    Text = "  SYSTEM STATUS",
-    TextColor3 = Theme.AccentGlow,
-    TextSize = 11,
-    Font = Enum.Font.GothamBold,
-    TextXAlignment = Enum.TextXAlignment.Left,
-}, InfoPage)
+local WelcomeCard = Create("Frame", { Size = UDim2.new(1, 0, 0, 68), BackgroundColor3 = Theme.BgCard, BackgroundTransparency = 0.35 }, InfoPage)
+Corner(WelcomeCard, 8); Stroke(WelcomeCard, Theme.Border, 1, 0.35)
+Create("TextLabel", { Size = UDim2.new(1, -24, 0, 24), Position = UDim2.fromOffset(14, 12), BackgroundTransparency = 1, Text = "Welcome to ZedHub, " .. LocalPlayer.Name .. "!", TextColor3 = Theme.TextWhite, TextSize = 16, Font = Enum.Font.GothamBold, TextXAlignment = Enum.TextXAlignment.Left }, WelcomeCard)
+Create("TextLabel", { Size = UDim2.new(1, -24, 0, 18), Position = UDim2.fromOffset(14, 38), BackgroundTransparency = 1, Text = "ESP V2 + Pallet + Hook + No Fog + Fullbright + Weather + Auto Parry (Anti-Lock) + Camera.", TextColor3 = Theme.TextMuted, TextSize = 11, Font = Enum.Font.Gotham, TextXAlignment = Enum.TextXAlignment.Left }, WelcomeCard)
+Create("TextLabel", { Size = UDim2.new(1, 0, 0, 20), BackgroundTransparency = 1, Text = "  SYSTEM STATUS", TextColor3 = Theme.AccentGlow, TextSize = 11, Font = Enum.Font.GothamBold, TextXAlignment = Enum.TextXAlignment.Left }, InfoPage)
 
 local StatusGrid = Create("Frame", { Size = UDim2.new(1, 0, 0, 120), BackgroundTransparency = 1 }, InfoPage)
 Create("UIGridLayout", { CellSize = UDim2.new(0.49, 0, 0, 54), CellPadding = UDim2.new(0.02, 0, 0, 8) }, StatusGrid)
 
 local function AddStatusCard(title, val)
     local Card = Create("Frame", { BackgroundColor3 = Theme.BgCard, BackgroundTransparency = 0.35 }, StatusGrid)
-    Corner(Card, 8)
-    Stroke(Card, Theme.Border, 1, 0.35)
-    Create("TextLabel", {
-        Size = UDim2.new(1, -16, 0, 16),
-        Position = UDim2.fromOffset(12, 9),
-        BackgroundTransparency = 1,
-        Text = title,
-        TextColor3 = Theme.TextMuted,
-        TextSize = 10,
-        Font = Enum.Font.GothamBold,
-        TextXAlignment = Enum.TextXAlignment.Left,
-    }, Card)
-    local ValLabel = Create("TextLabel", {
-        Size = UDim2.new(1, -16, 0, 20),
-        Position = UDim2.fromOffset(12, 26),
-        BackgroundTransparency = 1,
-        Text = val,
-        TextColor3 = Theme.TextWhite,
-        TextSize = 13,
-        Font = Enum.Font.GothamBold,
-        TextXAlignment = Enum.TextXAlignment.Left,
-    }, Card)
+    Corner(Card, 8); Stroke(Card, Theme.Border, 1, 0.35)
+    Create("TextLabel", { Size = UDim2.new(1, -16, 0, 16), Position = UDim2.fromOffset(12, 9), BackgroundTransparency = 1, Text = title, TextColor3 = Theme.TextMuted, TextSize = 10, Font = Enum.Font.GothamBold, TextXAlignment = Enum.TextXAlignment.Left }, Card)
+    local ValLabel = Create("TextLabel", { Size = UDim2.new(1, -16, 0, 20), Position = UDim2.fromOffset(12, 26), BackgroundTransparency = 1, Text = val, TextColor3 = Theme.TextWhite, TextSize = 13, Font = Enum.Font.GothamBold, TextXAlignment = Enum.TextXAlignment.Left }, Card)
     return ValLabel
 end
 
@@ -2023,28 +1555,13 @@ AddToggle(WorldEspSec, "ESP Pallet", false, function(s) States.ESP_Pallet = s en
 AddToggle(WorldEspSec, "ESP SCP / Zombie", false, function(s) States.ESP_Zombie = s end)
 
 local EnvSec = CreateAccordion(VisualPage, "Environment & Camera", false)
-AddToggle(EnvSec, "Fullbright", false, function(s)
-    States.Fullbright = s
-end)
-AddToggle(EnvSec, "No Fog", false, function(s)
-    States.NoFog = s
-    if s then RemoveFog() else RestoreFog() end
-end)
+AddToggle(EnvSec, "Fullbright", false, function(s) States.Fullbright = s end)
+AddToggle(EnvSec, "No Fog", false, function(s) States.NoFog = s; if s then RemoveFog() else RestoreFog() end end)
 AddDropdown(EnvSec, "Weather / Sky Theme", {
-    "Default",
-    "Christmas (Snow)",
-    "Heavy Rain (Storm)",
-    "Autumn (Musim Gugur)",
-    "Cherry Blossom (Sakura)",
-    "Sunset (Golden Hour)",
-    "Blood Moon (Spooky)",
-    "Toxic Wasteland",
-    "Vaporwave (Synthwave)",
-    "Midnight (Pitch Black)",
-}, "Default", function(v)
-    States.WeatherTheme = v
-    VD_ApplyWeather(v)
-end, false)
+    "Default", "Christmas (Snow)", "Heavy Rain (Storm)", "Autumn (Musim Gugur)",
+    "Cherry Blossom (Sakura)", "Sunset (Golden Hour)", "Blood Moon (Spooky)",
+    "Toxic Wasteland", "Vaporwave (Synthwave)", "Midnight (Pitch Black)",
+}, "Default", function(v) States.WeatherTheme = v; VD_ApplyWeather(v) end, false)
 AddInput(EnvSec, "Camera FOV", "70", "70", function(v) States.CameraFOV = tonumber(v) or 70 end)
 AddToggle(EnvSec, "Third Person (Killer)", false, function(s) States.ThirdPersonKiller = s end)
 AddToggle(EnvSec, "Shift Lock", false, function(s) States.ShiftLock = s end)
@@ -2052,10 +1569,7 @@ AddToggle(EnvSec, "Infinity Zoom Out", false, function(s) States.InfinityZoom = 
 AddToggle(EnvSec, "No Cutscene", false, function(s) States.NoCutscene = s end)
 AddToggle(EnvSec, "Game Info Panel", false, function(s) States.GameInfoPanel = s end)
 AddToggle(EnvSec, "Hide Survivor Icon", false, function(s) States.HideSurvivorIcon = s end)
-AddToggle(EnvSec, "Hook Counter", false, function(s)
-    States.HookCounter = s
-    KYS_UpdateHookCounter(s)
-end)
+AddToggle(EnvSec, "Hook Counter", false, function(s) States.HookCounter = s; KYS_UpdateHookCounter(s) end)
 
 -- 3. SURVIVOR
 local SkillSec = CreateAccordion(SurvivorPage, "Skillcheck & Vault", true)
@@ -2069,25 +1583,15 @@ AddToggle(SkillSec, "Pallet Reflex", false, function(s) States.PalletReflex = s 
 AddToggle(SkillSec, "Auto Dodge Spear", false, function(s) States.AutoDodgeSpear = s end)
 
 local ParrySec = CreateAccordion(SurvivorPage, "Parry & Survival", false)
-AddToggle(ParrySec, "Auto Parry", false, function(s)
-    States.AutoParry = s
-end)
-AddToggle(ParrySec, "Auto Parry Agresif", false, function(s)
-    States.AutoParryAggressive = s
-end)
-AddInput(ParrySec, "Parry Distance Trigger (2-25)", "8", "8", function(v)
-    States.ParryRange = math.clamp(tonumber(v) or 8, 2, 25)
-end)
+AddToggle(ParrySec, "Auto Parry", false, function(s) States.AutoParry = s end)
+AddToggle(ParrySec, "Auto Parry Agresif", false, function(s) States.AutoParryAggressive = s end)
+AddInput(ParrySec, "Parry Distance Trigger (2-25)", "8", "8", function(v) States.ParryRange = math.clamp(tonumber(v) or 8, 2, 25) end)
 AddDropdown(ParrySec, "Fake Parry Item", {"Enten", "Stopwatch", "Fih", "BloodShield"}, "Enten", function(v) States.FakeParryType = v end, false)
 AddButton(ParrySec, "Trigger Fake Parry", "Execute", true, function() end)
 AddButton(ParrySec, "Reset Parry Lock", "Reset", false, function()
     ResetParryState()
-    for kChar in pairs(ParryAttached) do
-        ClearParryConnections(kChar)
-    end
-    for _, p in ipairs(Players:GetPlayers()) do
-        TryAttachParry(p)
-    end
+    for kChar in pairs(ParryAttached) do ClearParryConnections(kChar) end
+    for _, p in ipairs(Players:GetPlayers()) do TryAttachParry(p) end
 end)
 AddToggle(ParrySec, "Fake Generator", false, function(s) States.FakeGenerator = s end)
 AddToggle(ParrySec, "Aura Heal (Self)", false, function(s) States.AuraHealSelf = s end)
@@ -2176,9 +1680,7 @@ SelectInfo()
 task.spawn(function()
     while ESP_Running and ScreenGui.Parent do
         task.wait(5)
-        for _, p in ipairs(Players:GetPlayers()) do
-            TryAttachParry(p)
-        end
+        for _, p in ipairs(Players:GetPlayers()) do TryAttachParry(p) end
     end
 end)
 
@@ -2191,27 +1693,16 @@ task.spawn(function()
             local weatherTheme = States.WeatherTheme and KYS_WeatherPresets[States.WeatherTheme]
             local keepWeatherLighting = States.WeatherTheme and States.WeatherTheme ~= "Default" and weatherTheme and weatherTheme.Lighting
             if keepWeatherLighting then
-                for k, v in pairs(weatherTheme.Lighting) do
-                    pcall(function() Lighting[k] = v end)
-                end
+                for k, v in pairs(weatherTheme.Lighting) do pcall(function() Lighting[k] = v end) end
                 Lighting.Brightness = math.max(Lighting.Brightness, 2)
                 Lighting.GlobalShadows = false
-                if States.NoFog then
-                    Lighting.FogStart = 0
-                    Lighting.FogEnd = 100000
-                end
+                if States.NoFog then Lighting.FogStart = 0; Lighting.FogEnd = 100000 end
             else
-                Lighting.Brightness     = 2
-                Lighting.ClockTime      = 14
-                Lighting.GlobalShadows  = false
-                Lighting.OutdoorAmbient = Color3.fromRGB(128, 128, 128)
-                Lighting.FogStart       = 0
-                Lighting.FogEnd         = 100000
+                Lighting.Brightness = 2; Lighting.ClockTime = 14; Lighting.GlobalShadows = false
+                Lighting.OutdoorAmbient = Color3.fromRGB(128, 128, 128); Lighting.FogStart = 0; Lighting.FogEnd = 100000
             end
             for _, v in ipairs(Lighting:GetChildren()) do
-                if v:IsA("Atmosphere") and v.Name ~= "VD_WeatherAtmosphere" then
-                    v.Density = 0; v.Offset = 0; v.Glare = 0; v.Haze = 0
-                end
+                if v:IsA("Atmosphere") and v.Name ~= "VD_WeatherAtmosphere" then v.Density = 0; v.Offset = 0; v.Glare = 0; v.Haze = 0 end
                 if v:IsA("BlurEffect") then v.Size = 0 end
                 if v:IsA("ColorCorrectionEffect") and v.Name ~= "VD_WeatherCC" then v.Enabled = false end
                 if v:IsA("SunRaysEffect") then v.Enabled = false end
@@ -2220,72 +1711,49 @@ task.spawn(function()
             if States.WeatherTheme and States.WeatherTheme ~= "Default" and KYS_WeatherPresets[States.WeatherTheme] then
                 local theme = KYS_WeatherPresets[States.WeatherTheme]
                 if theme.Lighting then
-                    for k, v in pairs(theme.Lighting) do
-                        pcall(function() Lighting[k] = v end)
-                    end
+                    for k, v in pairs(theme.Lighting) do pcall(function() Lighting[k] = v end) end
                 end
             else
-                Lighting.Brightness     = originalLighting.Brightness
-                Lighting.ClockTime      = originalLighting.ClockTime
-                Lighting.FogEnd         = States.NoFog and 100000 or originalLighting.FogEnd
-                Lighting.FogStart       = States.NoFog and 0 or (originalLighting.FogStart or 0)
-                Lighting.GlobalShadows  = originalLighting.GlobalShadows
-                Lighting.OutdoorAmbient = originalLighting.OutdoorAmbient
+                Lighting.Brightness = originalLighting.Brightness; Lighting.ClockTime = originalLighting.ClockTime
+                Lighting.FogEnd = States.NoFog and 100000 or originalLighting.FogEnd
+                Lighting.FogStart = States.NoFog and 0 or (originalLighting.FogStart or 0)
+                Lighting.GlobalShadows = originalLighting.GlobalShadows; Lighting.OutdoorAmbient = originalLighting.OutdoorAmbient
                 for _, v in ipairs(Lighting:GetChildren()) do
                     if v:IsA("Atmosphere") and v.Name ~= "VD_WeatherAtmosphere" and originalLighting.Atmosphere then
                         v.Density = States.NoFog and 0 or (originalLighting.Atmosphere.Density or 0.3)
-                        v.Offset  = originalLighting.Atmosphere.Offset or 0.25
-                        v.Glare   = originalLighting.Atmosphere.Glare or 0
-                        v.Haze    = originalLighting.Atmosphere.Haze or 0
+                        v.Offset = originalLighting.Atmosphere.Offset or 0.25; v.Glare = originalLighting.Atmosphere.Glare or 0; v.Haze = originalLighting.Atmosphere.Haze or 0
                     end
                     if v:IsA("BlurEffect") and originalLighting.Blur then v.Size = originalLighting.Blur.Size or 0 end
-                    if v:IsA("ColorCorrectionEffect") and v.Name ~= "VD_WeatherCC" and originalLighting.ColorCorrection then
-                        v.Enabled = originalLighting.ColorCorrection.Enabled or false
-                    end
-                    if v:IsA("SunRaysEffect") and originalLighting.SunRays then
-                        v.Enabled = originalLighting.SunRays.Enabled or false
-                    end
+                    if v:IsA("ColorCorrectionEffect") and v.Name ~= "VD_WeatherCC" and originalLighting.ColorCorrection then v.Enabled = originalLighting.ColorCorrection.Enabled or false end
+                    if v:IsA("SunRaysEffect") and originalLighting.SunRays then v.Enabled = originalLighting.SunRays.Enabled or false end
                 end
             end
         end
 
-        if States.HookCounter then
-            pcall(KYS_UpdateHookCounter, true)
-        end
-
+        if States.HookCounter then pcall(KYS_UpdateHookCounter, true) end
         task.wait(0.5)
     end
 end)
 
 -- ============================================================
--- ESP V2 BACKGROUND LOOP (0.25s interval - Event-Driven Registry)
+-- ESP V2 BACKGROUND LOOP (0.25s)
 -- ============================================================
 task.spawn(function()
     while ESP_Running and ScreenGui.Parent do
         local active = {}
-
         if States.ESP_Survivor or States.ESP_Killer or States.ESP_Spectator then
             for _, plr in ipairs(Players:GetPlayers()) do
                 if plr ~= LocalPlayer and plr.Character then
                     local role = GetRole(plr)
-                    local enabled = (role == "Survivor" and States.ESP_Survivor)
-                        or (role == "Killer" and States.ESP_Killer)
-                        or (role == "Spectator" and States.ESP_Spectator)
+                    local enabled = (role == "Survivor" and States.ESP_Survivor) or (role == "Killer" and States.ESP_Killer) or (role == "Spectator" and States.ESP_Spectator)
                     if enabled then
                         local head = plr.Character:FindFirstChild("Head") or plr.Character:FindFirstChild("HumanoidRootPart")
                         local label = plr.Name .. " (" .. role .. ")"
                         local col = ESP_Colors[role]
-
                         if role == "Survivor" then
-                            if IsSurvivorHooked(plr) then
-                                label = plr.Name .. " (Di Hook)"
-                                col = Color3.fromRGB(255, 50, 50)
-                            elseif IsSurvivorKnocked(plr) then
-                                label = plr.Name .. " (Knock)"
-                                col = Color3.fromRGB(255, 165, 0)
-                            end
+                            if IsSurvivorHooked(plr) then label = plr.Name .. " (Di Hook)"; col = Color3.fromRGB(255, 50, 50)
+                            elseif IsSurvivorKnocked(plr) then label = plr.Name .. " (Knock)"; col = Color3.fromRGB(255, 165, 0) end
                         end
-
                         active[plr.Character] = true
                         ApplyESP(plr.Character, head, col, label, States.ESP_Nametags, States.ESP_Distance, true, plr)
                     end
@@ -2294,27 +1762,19 @@ task.spawn(function()
         end
 
         local catMap = {
-            Generator   = States.ESP_Generator,
-            Hook        = States.ESP_Hook,
-            Gate        = States.ESP_Gate,
-            Window      = States.ESP_Window,
-            Palletwrong = States.ESP_Pallet,
-            SCPZombie   = States.ESP_Zombie,
+            Generator = States.ESP_Generator, Hook = States.ESP_Hook, Gate = States.ESP_Gate,
+            Window = States.ESP_Window, Palletwrong = States.ESP_Pallet, SCPZombie = States.ESP_Zombie,
         }
         for cat, isOn in pairs(catMap) do
             if isOn then
                 for model, part in pairs(WorldReg[cat]) do
                     if model and model.Parent and ValidPart(part) then
                         if cat == "Palletwrong" and IsPalletDestroyed(model) then
-                            ClearESP(model)
-                            WorldReg[cat][model] = nil
+                            ClearESP(model); WorldReg[cat][model] = nil
                         else
                             local txt, col = cat, ESP_Colors[cat]
-                            if cat == "Generator" then
-                                txt, col = GetGeneratorLabel(model)
-                            elseif cat == "Palletwrong" then
-                                txt, col = GetPalletLabel(model)
-                            end
+                            if cat == "Generator" then txt, col = GetGeneratorLabel(model)
+                            elseif cat == "Palletwrong" then txt, col = GetPalletLabel(model) end
                             active[model] = true
                             ApplyESP(model, part, col, txt, States.ESP_Nametags, States.ESP_Distance, false, nil)
                         end
@@ -2325,10 +1785,7 @@ task.spawn(function()
             end
         end
 
-        for inst in pairs(ESP_Objects) do
-            if not active[inst] then ClearESP(inst) end
-        end
-
+        for inst in pairs(ESP_Objects) do if not active[inst] then ClearESP(inst) end end
         task.wait(0.25)
     end
     if DescAddedConn then DescAddedConn:Disconnect() end
@@ -2336,39 +1793,30 @@ task.spawn(function()
     ClearAllESP()
 end)
 
--- Animasi Rainbow Border + Weather Anchor + Camera Engine + Live Stats (FPS, Uptime, Ping)
+-- ============================================================
+-- RENDER LOOP (Rainbow + Weather + Camera + Skillcheck + Reflex + Vault + Stats)
+-- ============================================================
 local startTime = os.clock()
 local frameCount, lastTick, rot = 0, os.clock(), 0
 
 RenderConn = RunService.RenderStepped:Connect(function(dt)
+    if not ESP_Running then return end
     rot = (rot + dt * 75) % 360
-    for _, grad in ipairs(RainbowGradients) do
-        grad.Rotation = rot
-    end
+    for _, grad in ipairs(RainbowGradients) do grad.Rotation = rot end
 
-    if getgenv().VD_ParticleAnchor then
-        VD_UpdateWeatherAnchor()
-    end
-
-    UpdateCameraFOV()
-    UpdateThirdPerson()
-    UpdateShiftLock()
-    UpdateInfinityZoom()
+    if getgenv().VD_ParticleAnchor then VD_UpdateWeatherAnchor() end
+    UpdateCameraFOV(); UpdateThirdPerson(); UpdateShiftLock(); UpdateInfinityZoom()
+    StepSkillcheck(); StepPalletReflex(); StepSwiftVault()
 
     frameCount += 1
     local now = os.clock()
     if now - lastTick >= 0.5 then
         FpsLabel.Text = tostring(math.floor(frameCount / (now - lastTick))) .. " FPS"
-        frameCount = 0
-        lastTick = now
-
+        frameCount = 0; lastTick = now
         local elapsed = math.floor(now - startTime)
         UptimeLabel.Text = string.format("%02d:%02d:%02d", math.floor(elapsed / 3600), math.floor((elapsed % 3600) / 60), elapsed % 60)
-
         local ping = 0
-        pcall(function()
-            ping = math.floor(Stats.Network.ServerStatsItem["Data Ping"]:GetValue())
-        end)
+        pcall(function() ping = math.floor(Stats.Network.ServerStatsItem["Data Ping"]:GetValue()) end)
         PingLabel.Text = tostring(ping) .. " ms"
     end
 end)
