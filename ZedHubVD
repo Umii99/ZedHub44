@@ -1,8 +1,8 @@
 --[[
-    ZedHub UI - Violence District (Full Fixed + PalletDropEvent Reflex + 5 Modules Integrated)
+    ZedHub UI - Violence District (Full Fixed + PalletDropEvent Reflex + 5 Modules + Gate/FP/Flee/Beat)
     Theme: Purple Dahlia Transparent (Glass) + Animated Rainbow Border
     Side Pop-up Dropdown (Click Outside to Close) + Floating Serif "Z" Minimize Button
-    Mobile Delta Ready + ESP V2 + Pallet Fix + Hook Counter + No Fog + Fullbright + Weather Themes + Auto Parry (Anti-Lock + Aggressive) + Swift Vault + Auto Skillcheck + Pallet Reflex Stun + Camera Engine
+    Mobile Delta Ready + ESP V2 + Pallet Fix + Hook Counter + No Fog + Fullbright + Weather Themes + Auto Parry + Swift Vault + Auto Skillcheck + Pallet Reflex Stun + Camera Engine
 ]]
 
 local Players = game:GetService("Players")
@@ -109,7 +109,7 @@ local function MakeDraggable(handle, target)
 end
 
 -- ============================================================
--- VIOLENCE DISTRICT STATES
+-- VIOLENCE DISTRICT STATES & VD BRIDGE
 -- ============================================================
 local States = {
     -- Visual & ESP
@@ -127,10 +127,11 @@ local States = {
     SwiftVault = false, SwiftVaultV2 = false, VaultSpeed = 1.5,
     PalletReflex = false, AutoDodgeSpear = false,
     AutoParry = false, AutoParryAggressive = false, ParryRange = 8, ParryCooldown = false,
-    FakeParryType = "Enten", FakeGenerator = false,
+    FakeParryType = "Enten", FakeParryEnabled = false, FakeGenerator = false,
     AuraHealSelf = false, AuraHealAll = false, AntiKnock = false,
     FirstPersonSurvivor = false, BoostGenBypass = false,
     FakePerks = false, BypassGate = false, BeatSurvivor = false, FleeKiller = false,
+    FleeDistance = 40,
 
     -- Killer
     AutoAttack = false, HitboxExpand = false, HitboxSize = 10,
@@ -154,6 +155,18 @@ local States = {
     Emote = "None", SpoofStats = false, StreamerMode = false,
 }
 
+local VD = {
+    BypassGate = false,
+    SURV_FirstPerson = false,
+    SURV_FleeKiller = false,
+    SURV_FleeDistance = 40,
+    _KystBypassGate = 0,
+    _LastFinishPos = nil,
+    _BeatSurvivorDone = false,
+}
+
+local VD_GateOriginal = {}
+
 local GenBypass = {
     Enabled = false,
     Cache = {},
@@ -165,10 +178,238 @@ local GenBypass = {
 }
 
 local function GetRole(plr)
+    plr = plr or LocalPlayer
     local tn = plr.Team and plr.Team.Name and plr.Team.Name:lower() or ""
     if tn:find("killer") then return "Killer" end
     if tn:find("spect") then return "Spectator" end
     return "Survivor"
+end
+
+-- ============================================================
+-- BYPASS GATE, FIRST PERSON SURVIVOR, FLEE KILLER & BEAT SURVIVOR
+-- ============================================================
+local function VD_SetPartState(part, props)
+    if not part or not part:IsA("BasePart") then return end
+    if not VD_GateOriginal[part] then
+        VD_GateOriginal[part] = {
+            Transparency = part.Transparency,
+            CanCollide = part.CanCollide,
+        }
+    end
+    pcall(function()
+        for k, v in pairs(props) do
+            part[k] = v
+        end
+    end)
+end
+
+local function VD_RestoreGateParts()
+    for part, orig in pairs(VD_GateOriginal) do
+        if part and part.Parent then
+            pcall(function()
+                part.Transparency = orig.Transparency
+                part.CanCollide = orig.CanCollide
+            end)
+        end
+    end
+    table.clear(VD_GateOriginal)
+end
+
+function VD_UpdateBypassGate()
+    VD.BypassGate = States.BypassGate == true
+    if not VD.BypassGate then
+        if next(VD_GateOriginal) then VD_RestoreGateParts() end
+        return
+    end
+
+    local now = os.clock()
+    if VD._KystBypassGate and now < VD._KystBypassGate then return end
+    VD._KystBypassGate = now + 1
+
+    for _, gate in ipairs(workspace:GetDescendants()) do
+        if gate:IsA("Model") and gate.Name == "Gate" then
+            VD_SetPartState(gate:FindFirstChild("LeftGate"), { Transparency = 1, CanCollide = false })
+            VD_SetPartState(gate:FindFirstChild("RightGate"), { Transparency = 1, CanCollide = false })
+            VD_SetPartState(gate:FindFirstChild("LeftGate-end"), { Transparency = 0, CanCollide = true })
+            VD_SetPartState(gate:FindFirstChild("RightGate-end"), { Transparency = 0, CanCollide = true })
+            VD_SetPartState(gate:FindFirstChild("Box"), { CanCollide = false })
+        end
+    end
+end
+
+getgenv().KYS_fpWasSet = false
+getgenv().KYS_fpOriginal = nil
+
+function RestoreFirstPersonCamera()
+    if not getgenv().KYS_fpWasSet then return end
+    getgenv().KYS_fpWasSet = false
+
+    pcall(function()
+        if getgenv().KYS_fpOriginal then
+            LocalPlayer.CameraMode = getgenv().KYS_fpOriginal.CameraMode or Enum.CameraMode.Classic
+            LocalPlayer.CameraMaxZoomDistance = getgenv().KYS_fpOriginal.CameraMaxZoomDistance or 128
+            LocalPlayer.CameraMinZoomDistance = getgenv().KYS_fpOriginal.CameraMinZoomDistance or 0.5
+        else
+            LocalPlayer.CameraMode = Enum.CameraMode.Classic
+            LocalPlayer.CameraMaxZoomDistance = 128
+        end
+    end)
+
+    local char = LocalPlayer.Character
+    if char then
+        local head = char:FindFirstChild("Head")
+        if head then head.LocalTransparencyModifier = 0 end
+        for _, obj in ipairs(char:GetChildren()) do
+            if obj:IsA("Accessory") then
+                local handle = obj:FindFirstChild("Handle")
+                if handle then handle.LocalTransparencyModifier = 0 end
+            end
+        end
+    end
+
+    getgenv().KYS_fpOriginal = nil
+end
+
+local FirstPersonConn = RunService.RenderStepped:Connect(function()
+    VD.SURV_FirstPerson = States.FirstPersonSurvivor == true
+    pcall(function()
+        if VD.SURV_FirstPerson then
+            local isSurvivor = LocalPlayer.Team and LocalPlayer.Team.Name == "Survivors"
+            if isSurvivor then
+                if not getgenv().KYS_fpWasSet then
+                    getgenv().KYS_fpOriginal = {
+                        CameraMode = LocalPlayer.CameraMode,
+                        CameraMaxZoomDistance = LocalPlayer.CameraMaxZoomDistance,
+                        CameraMinZoomDistance = LocalPlayer.CameraMinZoomDistance,
+                    }
+                end
+
+                if LocalPlayer.CameraMode ~= Enum.CameraMode.LockFirstPerson then
+                    LocalPlayer.CameraMode = Enum.CameraMode.LockFirstPerson
+                end
+                if LocalPlayer.CameraMaxZoomDistance ~= 0 then
+                    LocalPlayer.CameraMaxZoomDistance = 0
+                end
+
+                local char = LocalPlayer.Character
+                if char then
+                    local head = char:FindFirstChild("Head")
+                    if head then head.LocalTransparencyModifier = 1 end
+                    for _, obj in ipairs(char:GetChildren()) do
+                        if obj:IsA("Accessory") then
+                            local handle = obj:FindFirstChild("Handle")
+                            if handle then handle.LocalTransparencyModifier = 1 end
+                        end
+                    end
+                end
+
+                getgenv().KYS_fpWasSet = true
+            elseif getgenv().KYS_fpWasSet then
+                RestoreFirstPersonCamera()
+            end
+        elseif getgenv().KYS_fpWasSet then
+            RestoreFirstPersonCamera()
+        end
+    end)
+end)
+
+local function VD_RunFleeKiller()
+    VD.SURV_FleeKiller = States.FleeKiller == true
+    VD.SURV_FleeDistance = tonumber(States.FleeDistance) or 40
+    if not VD.SURV_FleeKiller then return end
+    if GetRole(LocalPlayer) == "Killer" then return end
+
+    local char = LocalPlayer.Character
+    local root = char and char:FindFirstChild("HumanoidRootPart")
+    if not root then return end
+
+    pcall(function()
+        for _, player in ipairs(Players:GetPlayers()) do
+            if player ~= LocalPlayer and GetRole(player) == "Killer" then
+                local killerRoot = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
+                if killerRoot and (killerRoot.Position - root.Position).Magnitude <= VD.SURV_FleeDistance then
+                    local direction = (root.Position - killerRoot.Position).Unit
+                    root.CFrame = CFrame.new(
+                        root.Position + direction * (VD.SURV_FleeDistance + 15),
+                        root.Position + direction * 100
+                    )
+                    break
+                end
+            end
+        end
+    end)
+end
+
+local function FindExitTarget()
+    local char = LocalPlayer.Character
+    local root = char and char:FindFirstChild("HumanoidRootPart")
+    local refPos = root and root.Position or Vector3.zero
+    local bestPart, bestDist = nil, math.huge
+
+    for _, desc in ipairs(workspace:GetDescendants()) do
+        if desc:IsA("BasePart") then
+            local n = desc.Name:lower()
+            if n:find("exit") or n:find("escape") or n:find("finish") or desc.Name == "Box" then
+                local d = (desc.Position - refPos).Magnitude
+                if d < bestDist then
+                    bestDist = d
+                    bestPart = desc
+                end
+            end
+        end
+    end
+    return bestPart, bestPart and bestPart.Position or nil
+end
+
+function VD_RunBeatSurvivor()
+    local finishPart, exitPos = FindExitTarget()
+    if not exitPos then return end
+    if VD._BeatSurvivorDone then return end
+
+    VD._BeatSurvivorDone = true
+    VD._LastFinishPos = exitPos
+
+    task.spawn(function()
+        task.delay(4, function()
+            VD._BeatSurvivorDone = false
+        end)
+
+        for i = 1, 10 do
+            local char = LocalPlayer.Character
+            local root = char and char:FindFirstChild("HumanoidRootPart")
+            if not root or not root.Parent then break end
+
+            pcall(function()
+                local remotes = ReplicatedStorage:FindFirstChild("Remotes")
+                local gameFold = remotes and remotes:FindFirstChild("Game")
+                local event = gameFold and gameFold:FindFirstChild("PlayerActionEvent")
+                if event then
+                    if event:IsA("RemoteEvent") then
+                        event:FireServer("ESCAPED", 200)
+                    elseif event:IsA("BindableEvent") then
+                        event:Fire("ESCAPED", 200)
+                    end
+                end
+            end)
+
+            if firetouchinterest and finishPart then
+                pcall(function() firetouchinterest(root, finishPart, 0) end)
+                pcall(function() firetouchinterest(root, finishPart, 1) end)
+            end
+
+            if i == 1 then
+                pcall(function() root.AssemblyLinearVelocity = Vector3.zero end)
+                root.CFrame = CFrame.new(exitPos + Vector3.new(0, 3, 0))
+            end
+
+            pcall(function()
+                local hum = char and char:FindFirstChildOfClass("Humanoid")
+                if hum then hum:MoveTo(exitPos) end
+            end)
+
+            task.wait(0.2)
+        end
+    end)
 end
 
 -- ============================================================
@@ -1426,7 +1667,7 @@ local function setupFakeParryBtn()
             local delta = input.Position - FakeParryData.DragStart
             btn.Position = UDim2.new(
                 FakeParryData.DragStartPos.X.Scale, FakeParryData.DragStartPos.X.Offset + delta.X,
-                FakeGenData and FakeParryData.DragStartPos.Y.Scale or 0.75, FakeParryData.DragStartPos.Y.Offset + delta.Y
+                FakeParryData.DragStartPos.Y.Scale, FakeParryData.DragStartPos.Y.Offset + delta.Y
             )
         end
     end)
@@ -2195,11 +2436,20 @@ CloseBtn.MouseButton1Click:Connect(function()
     States.FakeParryEnabled = false
     States.AntiKnock = false
     States.AutoDodgeSpear = false
+    States.BypassGate = false
+    States.BeatSurvivor = false
+    States.FleeKiller = false
+    States.FirstPersonSurvivor = false
+    VD.BypassGate = false
+    VD.SURV_FirstPerson = false
+    VD.SURV_FleeKiller = false
     GenBypass.Enabled = false
     SyncFakeGenVisibility()
     SyncFakeParryVisibility()
     GB_UpdateButton()
     ResetParryState()
+    VD_RestoreGateParts()
+    RestoreFirstPersonCamera()
     for kChar in pairs(ParryAttached) do
         ClearParryConnections(kChar)
     end
@@ -2219,6 +2469,7 @@ CloseBtn.MouseButton1Click:Connect(function()
     if SpearDodgeConn then SpearDodgeConn:Disconnect() end
     if RespawnConn then RespawnConn:Disconnect() end
     if HotkeyConn then HotkeyConn:Disconnect() end
+    if FirstPersonConn then FirstPersonConn:Disconnect() end
     if FakeGenData.InputConn then FakeGenData.InputConn:Disconnect() end
     if FakeParryData.InputConn then FakeParryData.InputConn:Disconnect() end
     if FakeGenData.UI then FakeGenData.UI:Destroy() end
@@ -2589,7 +2840,7 @@ Create("TextLabel", {
     Size = UDim2.new(1, -24, 0, 18),
     Position = UDim2.fromOffset(14, 38),
     BackgroundTransparency = 1,
-    Text = "ESP V2 + Parry Agresif + Pallet Reflex + Fake Gen/Parry + Anti Knock + Dodge Spear + Bypass Gen.",
+    Text = "ESP V2 + Bypass Gate + FP Survivor + Flee Killer + Beat Survivor + 5 Modules.",
     TextColor3 = Theme.TextMuted,
     TextSize = 11,
     Font = Enum.Font.Gotham,
@@ -2724,16 +2975,36 @@ end)
 AddToggle(ParrySec, "Aura Heal (Self)", false, function(s) States.AuraHealSelf = s end)
 AddToggle(ParrySec, "Aura Heal (All)", false, function(s) States.AuraHealAll = s end)
 AddToggle(ParrySec, "Anti Knock", false, function(s) States.AntiKnock = s end)
-AddToggle(ParrySec, "First Person (Survivor)", false, function(s) States.FirstPersonSurvivor = s end)
+AddToggle(ParrySec, "First Person (Survivor)", false, function(s)
+    States.FirstPersonSurvivor = s
+    VD.SURV_FirstPerson = s
+    if not s then RestoreFirstPersonCamera() end
+end)
 AddToggle(ParrySec, "Boost Gen Bypass", false, function(s)
     States.BoostGenBypass = s
     GenBypass.Enabled = s
     GB_UpdateButton()
 end)
 AddToggle(ParrySec, "Fake Perks", false, function(s) States.FakePerks = s end)
-AddToggle(ParrySec, "Bypass Gate", false, function(s) States.BypassGate = s end)
-AddToggle(ParrySec, "Beat Survivor", false, function(s) States.BeatSurvivor = s end)
-AddToggle(ParrySec, "Flee Killer", false, function(s) States.FleeKiller = s end)
+AddToggle(ParrySec, "Bypass Gate", false, function(s)
+    States.BypassGate = s
+    VD.BypassGate = s
+    VD._KystBypassGate = 0
+    if s then VD_UpdateBypassGate() else VD_RestoreGateParts() end
+end)
+AddToggle(ParrySec, "Beat Survivor", false, function(s)
+    States.BeatSurvivor = s
+    if s then VD_RunBeatSurvivor() end
+end)
+AddButton(ParrySec, "Beat Survivor Now", "Escape", true, function() VD_RunBeatSurvivor() end)
+AddToggle(ParrySec, "Flee Killer", false, function(s)
+    States.FleeKiller = s
+    VD.SURV_FleeKiller = s
+end)
+AddInput(ParrySec, "Flee Distance", "40", "40", function(v)
+    States.FleeDistance = math.max(tonumber(v) or 40, 10)
+    VD.SURV_FleeDistance = States.FleeDistance
+end)
 
 -- 4. KILLER
 local CombatSec = CreateAccordion(KillerPage, "Combat & Hitbox", true)
@@ -3186,6 +3457,18 @@ table.insert(SurvivorConnections, RunService.Heartbeat:Connect(function()
 
     if States.AntiKnock then
         pcall(VD_RunAntiKnock)
+    end
+
+    if States.BypassGate then
+        pcall(VD_UpdateBypassGate)
+    end
+
+    if States.FleeKiller then
+        pcall(VD_RunFleeKiller)
+    end
+
+    if States.BeatSurvivor and not VD._BeatSurvivorDone then
+        pcall(VD_RunBeatSurvivor)
     end
 
     CheckPalletReflex()
