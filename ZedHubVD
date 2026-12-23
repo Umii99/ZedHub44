@@ -1,5 +1,5 @@
 --[[
-    ZedHub UI - Violence District (Full Fixed + Mobile Action Pallet Drop)
+    ZedHub UI - Violence District (Full Fixed + PalletDropEvent Reflex)
     Theme: Purple Dahlia Transparent (Glass) + Animated Rainbow Border
     Side Pop-up Dropdown (Click Outside to Close) + Floating Serif "Z" Minimize Button
     Mobile Delta Ready + ESP V2 + Pallet Fix + Hook Counter + No Fog + Fullbright + Weather Themes + Auto Parry (Anti-Lock + Aggressive) + Swift Vault + Auto Skillcheck + Pallet Reflex Stun + Camera Engine
@@ -1962,7 +1962,7 @@ Create("TextLabel", {
     Size = UDim2.new(1, -24, 0, 18),
     Position = UDim2.fromOffset(14, 38),
     BackgroundTransparency = 1,
-    Text = "ESP V2 + Parry Agresif + Swift Vault + Skillcheck + Pallet Reflex (Action Btn) + Camera.",
+    Text = "ESP V2 + Parry Agresif + Swift Vault + Skillcheck + Pallet Reflex (PalletDropEvent) + Camera.",
     TextColor3 = Theme.TextMuted,
     TextSize = 11,
     Font = Enum.Font.Gotham,
@@ -2181,8 +2181,10 @@ AddButton(MiscSec, "Copy Avatar", "Copy", false, function() end)
 SelectInfo()
 
 -- ============================================================
--- SURVIVOR ENGINE FIX (Skillcheck, Swift Vault, Pallet Reflex + Mobile Action Button)
+-- SURVIVOR ENGINE FIX (Skillcheck, Swift Vault, Pallet Reflex + PalletDropEvent)
 -- ============================================================
+local UsedPalletDrops = {}
+
 local function FindRemoteByHints(hints)
     local ok, list = pcall(function()
         return ReplicatedStorage:GetDescendants()
@@ -2364,6 +2366,45 @@ local function TriggerNearbyPrompt(keywordList, maxDist)
     return false
 end
 
+local function GetPalletDropRemote()
+    local remotes = ReplicatedStorage:FindFirstChild("Remotes")
+    local palletFold = remotes and remotes:FindFirstChild("Pallet")
+    local dropEvent = palletFold and palletFold:FindFirstChild("PalletDropEvent")
+    if dropEvent and dropEvent:IsA("RemoteEvent") then
+        return dropEvent
+    end
+    return nil
+end
+
+local function FindPalletSlideTarget(model)
+    if not model then return nil end
+    local slide = model:FindFirstChild("PalletPointSlide")
+    if slide then return slide end
+    for _, desc in ipairs(model:GetDescendants()) do
+        if desc.Name == "PalletPointSlide" then
+            return desc
+        end
+    end
+    return model:FindFirstChild("PalletPoint", true)
+end
+
+local function FirePalletDropEvent(model)
+    local dropEvent = GetPalletDropRemote()
+    if not dropEvent or not model then return false end
+
+    local target = FindPalletSlideTarget(model)
+    if not target then return false end
+
+    local ok = pcall(function()
+        dropEvent:FireServer(target)
+    end)
+    if ok then
+        UsedPalletDrops[model] = os.clock()
+        return true
+    end
+    return false
+end
+
 local function FindPalletPromptNear(rootPos, maxDist)
     local bestPrompt, bestDist = nil, maxDist
 
@@ -2406,12 +2447,17 @@ local function FindPalletPromptNear(rootPos, maxDist)
 end
 
 local function FirePalletDropFallback(nearPalletModel)
-    -- Prioritas 1: Tombol aksi kontekstual mobile Violence District
+    -- Prioritas 1: Remote resmi hasil spy (PalletDropEvent:FireServer(PalletPointSlide))
+    if FirePalletDropEvent(nearPalletModel) then
+        return true
+    end
+
+    -- Prioritas 2: Tombol aksi kontekstual mobile Violence District
     if ClickMobileActionButton() then
         return true
     end
 
-    -- Prioritas 2: ProximityPrompt pallet terdekat
+    -- Prioritas 3: ProximityPrompt pallet terdekat
     local char = LocalPlayer.Character
     local root = char and char:FindFirstChild("HumanoidRootPart")
     if root then
@@ -2437,19 +2483,6 @@ local function FirePalletDropFallback(nearPalletModel)
         end
     end
 
-    -- Prioritas 3: RemoteEvent pallet/drop
-    local remote = FindRemoteByHints({ "pallet", "droppallet", "drop_pallet" })
-    if remote and remote:IsA("RemoteEvent") then
-        local ok = pcall(function()
-            if nearPalletModel then
-                remote:FireServer(nearPalletModel)
-            else
-                remote:FireServer()
-            end
-        end)
-        if ok then return true end
-    end
-
     return false
 end
 
@@ -2473,11 +2506,14 @@ local function CheckPalletReflex()
 
     local nearPalletModel, nearPalletPos = nil, nil
     for model, part in pairs(WorldReg.Palletwrong) do
-        if IsPalletReady(model, part) then
-            local dMe = (myHRP.Position - part.Position).Magnitude
+        local lastUsed = UsedPalletDrops[model]
+        if (not lastUsed or os.clock() - lastUsed > 4.0) and IsPalletReady(model, part) then
+            local slide = FindPalletSlideTarget(model)
+            local refPos = (slide and slide:IsA("BasePart")) and slide.Position or part.Position
+            local dMe = (myHRP.Position - refPos).Magnitude
             if dMe <= 7.5 then
                 nearPalletModel = model
-                nearPalletPos = part.Position
+                nearPalletPos = refPos
                 break
             end
         end
