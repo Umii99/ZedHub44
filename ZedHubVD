@@ -2,7 +2,7 @@
     ZedHub UI - Violence District
     Theme: Purple Dahlia Transparent (Glass) + Animated Rainbow Border
     Side Pop-up Dropdown (Click Outside to Close) + Floating Serif "Z" Minimize Button
-    Mobile Delta Ready + ESP V2 + Pallet Fix + Hook Counter + No Fog + Fullbright + Weather Themes + Auto Parry (Patched) + Camera Engine
+    Mobile Delta Ready + ESP V2 + Pallet Fix + Hook Counter + No Fog + Fullbright + Weather Themes + Auto Parry (Fixed) + Camera Engine
 ]]
 
 local Players = game:GetService("Players")
@@ -573,7 +573,7 @@ local function KYS_UpdateHookCounter(enabled)
 end
 
 -- ============================================================
--- AUTO PARRY ENGINE (Normal & Agresif - Patched)
+-- AUTO PARRY ENGINE (Normal & Agresif - Fixed)
 -- ============================================================
 local ParryAttached = {}
 local ParryCooldownThread = nil
@@ -594,19 +594,9 @@ local function IsSafeToParry(char)
     return char ~= nil and not IsDowned(char)
 end
 
-local function HasParryingDagger()
-    local ok, found = pcall(function()
-        local function scan(container)
-            if not container then return false end
-            for _, obj in ipairs(container:GetChildren()) do
-                local n = obj.Name:lower()
-                if n:find("parry") or n:find("dagger") then return true end
-            end
-            return false
-        end
-        return scan(LocalPlayer.Character) or scan(LocalPlayer:FindFirstChildOfClass("Backpack"))
-    end)
-    return ok and found
+local function IsSpectatorRole()
+    local t = LocalPlayer.Team and LocalPlayer.Team.Name:lower() or ""
+    return t:find("spect") ~= nil
 end
 
 local function GetParryRemote()
@@ -616,65 +606,33 @@ local function GetParryRemote()
         local dagger = items and items:FindFirstChild("Parrying Dagger")
         return dagger and dagger:FindFirstChild("parry")
     end)
-    return ok and remote or nil
-end
-
-local function tapMobileParryButton()
-    local playerGui = LocalPlayer:FindFirstChild("PlayerGui")
-    if not playerGui then return end
-
-    local survivorMob = playerGui:FindFirstChild("Survivor-mob")
-    local controls = survivorMob and survivorMob:FindFirstChild("Controls")
-    local parryBtn = controls and (
-        controls:FindFirstChild("Gui-mob")
-        or controls:FindFirstChild("parry")
-        or controls:FindFirstChild("Parry")
-    )
-
-    if parryBtn and parryBtn.Visible and parryBtn:IsA("GuiButton") and firesignal then
-        pcall(function()
-            firesignal(parryBtn.MouseButton1Down)
-            task.wait(0.01)
-            firesignal(parryBtn.MouseButton1Up)
-            firesignal(parryBtn.MouseButton1Click)
-        end)
-        return
-    end
-
-    pcall(function()
-        if mouse2click then
-            mouse2click()
-            return
-        end
-        if mouse2press and mouse2release then
-            mouse2press()
-            task.wait(0.01)
-            mouse2release()
-            return
-        end
-        VirtualInputManager:SendMouseButtonEvent(0, 0, 1, true, game, 0)
-        task.wait(0.01)
-        VirtualInputManager:SendMouseButtonEvent(0, 0, 1, false, game, 0)
-    end)
+    return (ok and remote and remote:IsA("RemoteEvent")) and remote or nil
 end
 
 local function ExecuteParry()
     if States.ParryCooldown then return end
-    if GetRole(LocalPlayer) ~= "Survivor" then return end
-    if not HasParryingDagger() then return end
+    if IsSpectatorRole() then return end
 
     local now = os.clock()
-    if now - ParryLastTrigger < 0.2 then return end
+    if now - ParryLastTrigger < 0.25 then return end
     ParryLastTrigger = now
 
+    local parryRemote = GetParryRemote()
+    if parryRemote then
+        pcall(function()
+            parryRemote:FireServer()
+        end)
+    end
+
+    -- Fallback input mobile/mouse jika game juga membaca input lokal saat match aktif
     pcall(function()
-        local parryRemote = GetParryRemote()
-        if parryRemote then
-            parryRemote:FireServer()
-            task.wait(0.02)
-            parryRemote:FireServer()
+        if mouse2click then
+            mouse2click()
+        elseif VirtualInputManager then
+            VirtualInputManager:SendMouseButtonEvent(0, 0, 1, true, game, 0)
+            task.wait(0.01)
+            VirtualInputManager:SendMouseButtonEvent(0, 0, 1, false, game, 0)
         end
-        task.spawn(tapMobileParryButton)
     end)
 end
 
@@ -703,7 +661,7 @@ local ESP_Running = true
 
 local function EvaluateParryTrack(kChar, track)
     if not States.AutoParry or States.ParryCooldown then return end
-    if GetRole(LocalPlayer) ~= "Survivor" or not HasParryingDagger() then return end
+    if IsSpectatorRole() then return end
 
     local animId = track and track.Animation and track.Animation.AnimationId or ""
     if next(VD_ATTACK_ANIMS) ~= nil and not VD_ATTACK_ANIMS[animId] then
