@@ -1,5 +1,5 @@
 --[[
-    ZedHub UI - Violence District (Full Fixed + PalletDropEvent Reflex + 5 Modules + Gate/FP/Flee/Beat)
+    ZedHub UI - Violence District (Full Fixed + PalletDropEvent Reflex + 5 Modules + Gate/FP/Flee/Beat + Killer Combat)
     Theme: Purple Dahlia Transparent (Glass) + Animated Rainbow Border
     Side Pop-up Dropdown (Click Outside to Close) + Floating Serif "Z" Minimize Button
     Mobile Delta Ready + ESP V2 + Pallet Fix + Hook Counter + No Fog + Fullbright + Weather Themes + Auto Parry + Swift Vault + Auto Skillcheck + Pallet Reflex Stun + Camera Engine
@@ -134,8 +134,10 @@ local States = {
     FleeDistance = 40,
 
     -- Killer
-    AutoAttack = false, HitboxExpand = false, HitboxSize = 10,
-    InfiniteLunge = false, AutoHook = false, DestroyPallets = false,
+    AUTO_Attack = false, AUTO_AttackRange = 12,
+    HITBOX_Enabled = false, HITBOX_Size = 10,
+    KILLER_InfLunge = false,
+    AutoHook = false, DestroyPallets = false,
     AutoKickGen = false, BlockAllVaults = false, AntiBlind = false,
     RemovePalletWrong = false, NoSlowdown = false, BeatKiller = false,
     TargetLock = false, KillerAbility = "None",
@@ -160,6 +162,11 @@ local VD = {
     SURV_FirstPerson = false,
     SURV_FleeKiller = false,
     SURV_FleeDistance = 40,
+    KILLER_InfLunge = false,
+    AUTO_Attack = false,
+    AUTO_AttackRange = 12,
+    HITBOX_Enabled = false,
+    HITBOX_Size = 10,
     _KystBypassGate = 0,
     _LastFinishPos = nil,
     _BeatSurvivorDone = false,
@@ -184,6 +191,179 @@ local function GetRole(plr)
     if tn:find("spect") then return "Spectator" end
     return "Survivor"
 end
+
+local function IsSurvivor(plr)
+    return plr and plr ~= LocalPlayer and GetRole(plr) == "Survivor"
+end
+
+local function GetLocalRoot()
+    local char = LocalPlayer.Character
+    return char and char:FindFirstChild("HumanoidRootPart")
+end
+
+-- ============================================================
+-- KILLER COMBAT: INFINITE LUNGE, HITBOX EXPAND & AUTO ATTACK
+-- ============================================================
+local VD_OriginalLungeBoost = nil
+local VD_LastCharacter = nil
+
+function VD_UpdateInfiniteLunge()
+    VD.KILLER_InfLunge = (States.KILLER_InfLunge == true) and (GetRole(LocalPlayer) == "Killer")
+
+    local char = LocalPlayer and LocalPlayer.Character
+    if not char then
+        VD_OriginalLungeBoost = nil
+        VD_LastCharacter = nil
+        return
+    end
+
+    if char ~= VD_LastCharacter then
+        VD_LastCharacter = char
+        VD_OriginalLungeBoost = nil
+    end
+
+    local currentBoost = char:GetAttribute("lungeboost")
+
+    if VD.KILLER_InfLunge then
+        if currentBoost ~= 999999 then
+            if VD_OriginalLungeBoost == nil then
+                VD_OriginalLungeBoost = currentBoost or 1
+            end
+            pcall(function()
+                char:SetAttribute("lungeboost", 999999)
+            end)
+        end
+    else
+        if VD_OriginalLungeBoost ~= nil then
+            pcall(function()
+                char:SetAttribute("lungeboost", VD_OriginalLungeBoost)
+            end)
+            VD_OriginalLungeBoost = nil
+        end
+    end
+end
+
+local OriginalHitboxData = {}
+local HitboxCleanupConn = nil
+
+local function EnsureHitboxCleanup()
+    if HitboxCleanupConn then return end
+    HitboxCleanupConn = Players.PlayerRemoving:Connect(function(plr)
+        OriginalHitboxData[plr] = nil
+    end)
+end
+
+local function RestoreHitboxPart(root, saved)
+    if not root or not root.Parent or not saved then return end
+    pcall(function()
+        root.Size = saved.Size
+        root.Transparency = saved.Transparency
+        root.CanCollide = saved.CanCollide
+    end)
+end
+
+local function RestoreAllHitboxes()
+    for player, saved in pairs(OriginalHitboxData) do
+        local char = player and player.Character
+        local root = char and char:FindFirstChild("HumanoidRootPart")
+        RestoreHitboxPart(root, saved)
+    end
+    table.clear(OriginalHitboxData)
+end
+
+local function KYS_UpdateHitboxes()
+    EnsureHitboxCleanup()
+    VD.HITBOX_Enabled = States.HITBOX_Enabled == true
+    VD.HITBOX_Size = tonumber(States.HITBOX_Size) or 10
+
+    if GetRole(LocalPlayer) ~= "Killer" or not VD.HITBOX_Enabled then
+        RestoreAllHitboxes()
+        return
+    end
+
+    local size = math.clamp(VD.HITBOX_Size, 2, 50)
+    local targetSize = Vector3.new(size, size, size)
+
+    for _, player in ipairs(Players:GetPlayers()) do
+        if player ~= LocalPlayer and IsSurvivor(player) then
+            local char = player.Character
+            local root = char and char:FindFirstChild("HumanoidRootPart")
+            local hum = char and char:FindFirstChildOfClass("Humanoid")
+
+            if root and hum and hum.Health > 0 then
+                local saved = OriginalHitboxData[player]
+                if not saved or saved.Character ~= char then
+                    saved = {
+                        Character = char,
+                        Size = root.Size,
+                        Transparency = root.Transparency,
+                        CanCollide = root.CanCollide,
+                    }
+                    OriginalHitboxData[player] = saved
+                end
+
+                pcall(function()
+                    root.Size = targetSize
+                    root.CanCollide = false
+                    root.Transparency = 0.7
+                end)
+            elseif root and OriginalHitboxData[player] then
+                RestoreHitboxPart(root, OriginalHitboxData[player])
+                OriginalHitboxData[player] = nil
+            end
+        elseif OriginalHitboxData[player] then
+            local char = player and player.Character
+            local root = char and char:FindFirstChild("HumanoidRootPart")
+            RestoreHitboxPart(root, OriginalHitboxData[player])
+            OriginalHitboxData[player] = nil
+        end
+    end
+end
+
+local KYS_AutoAttack
+local LastAutoAttackClock = 0
+
+do -- begin Auto Features scope
+    local function getCurrentRoot()
+        local root = GetLocalRoot()
+        return root
+    end
+
+    KYS_AutoAttack = function()
+        VD.AUTO_Attack = States.AUTO_Attack == true
+        VD.AUTO_AttackRange = tonumber(States.AUTO_AttackRange) or 12
+        if not VD.AUTO_Attack or GetRole(LocalPlayer) ~= "Killer" then return end
+
+        local now = os.clock()
+        if now - LastAutoAttackClock < 0.35 then return end
+
+        local root = getCurrentRoot()
+        if not root then return end
+
+        local remotes = ReplicatedStorage:FindFirstChild("Remotes")
+        local attacks = remotes and remotes:FindFirstChild("Attacks")
+        local basicAttack = attacks and attacks:FindFirstChild("BasicAttack")
+        if not basicAttack or not basicAttack:IsA("RemoteEvent") then return end
+
+        for _, player in ipairs(Players:GetPlayers()) do
+            if IsSurvivor(player) and player.Character then
+                local tRoot = player.Character:FindFirstChild("HumanoidRootPart")
+                local tHum = player.Character:FindFirstChildOfClass("Humanoid")
+
+                if tRoot and tHum and tHum.MaxHealth > 0 then
+                    local pct = tHum.Health / tHum.MaxHealth
+                    if pct > 0.25 and (tRoot.Position - root.Position).Magnitude <= VD.AUTO_AttackRange then
+                        LastAutoAttackClock = now
+                        pcall(function()
+                            basicAttack:FireServer(false)
+                        end)
+                        break
+                    end
+                end
+            end
+        end
+    end
+end -- end Auto Features scope
 
 -- ============================================================
 -- BYPASS GATE, FIRST PERSON SURVIVOR, FLEE KILLER & BEAT SURVIVOR
@@ -1434,17 +1614,10 @@ end)
 -- ============================================================
 -- 5 INTEGRATED MODULES: FAKE GEN, FAKE PARRY, ANTI KNOCK, AUTO DODGE SPEAR, BYPASS GEN
 -- ============================================================
-
--- [1] FAKE GEN
 getgenv().KYS_FakeGenTrack = nil
 local FakeGenData = {
-    UI = nil,
-    Button = nil,
-    DragLocked = false,
-    Dragging = false,
-    DragStart = nil,
-    DragStartPos = nil,
-    InputConn = nil,
+    UI = nil, Button = nil, DragLocked = false, Dragging = false,
+    DragStart = nil, DragStartPos = nil, InputConn = nil,
 }
 
 local function SetFakeGenButtonState(active)
@@ -1566,7 +1739,6 @@ local function setupFakeGenBtn()
     FakeGenData.Button = btn
 end
 
--- [2] FAKE PARRY
 local FakeParryAnimations = {
     Enten = "rbxassetid://127096285501517",
     Stopwatch = "rbxassetid://81793464499285",
@@ -1576,13 +1748,8 @@ local FakeParryAnimations = {
 getgenv().KYS_FakeParryTrack = nil
 
 local FakeParryData = {
-    UI = nil,
-    Button = nil,
-    DragLocked = false,
-    Dragging = false,
-    DragStart = nil,
-    DragStartPos = nil,
-    InputConn = nil,
+    UI = nil, Button = nil, DragLocked = false, Dragging = false,
+    DragStart = nil, DragStartPos = nil, InputConn = nil,
 }
 
 function VD_PlayFakeParry()
@@ -1684,7 +1851,6 @@ local function setupFakeParryBtn()
     FakeParryData.Button = btn
 end
 
--- [3] ANTI KNOCK
 local function VD_GetGameValue(parent, name)
     if not parent then return nil end
     local attr = parent:GetAttribute(name)
@@ -1758,7 +1924,6 @@ function VD_RunAntiKnock()
     end)
 end
 
--- [4] AUTO DODGE SPEAR (with Raycast Sidestep)
 local function GetSpearDirection(mainPart)
     local p1 = mainPart.Position
     task.wait(0.03)
@@ -1852,7 +2017,6 @@ local SpearDodgeConn = workspace.ChildAdded:Connect(function(child)
     end
 end)
 
--- [5] BYPASS GEN
 function GB_GetAllGenerators()
     local now = os.clock()
     if now - (GenBypass.CacheTimer or 0) < 5 then return GenBypass.Cache end
@@ -2057,6 +2221,8 @@ GB_CreateButton()
 GB_UpdateButton()
 
 local RespawnConn = LocalPlayer.CharacterAdded:Connect(function()
+    VD_LastCharacter = nil
+    VD_OriginalLungeBoost = nil
     if getgenv().KYS_FakeGenTrack then
         pcall(function() getgenv().KYS_FakeGenTrack:Stop() end)
         getgenv().KYS_FakeGenTrack = nil
@@ -2116,7 +2282,6 @@ local ScreenGui = Create("ScreenGui", {
     ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
 }, ParentGui)
 
--- Floating Minimize Button
 local MiniContainer = Create("Frame", {
     Name = "ZedHubMini",
     Size = UDim2.fromOffset(62, 62),
@@ -2193,7 +2358,6 @@ Create("TextLabel", {
 
 MakeDraggable(MiniBtn, MiniContainer)
 
--- Main Window
 local MainFrame = Create("Frame", {
     Name = "MainFrame",
     Size = UDim2.fromOffset(600, 350),
@@ -2206,7 +2370,6 @@ local MainFrame = Create("Frame", {
 Corner(MainFrame, 12)
 AddRainbowBorder(MainFrame, 2)
 
--- Topbar
 local Topbar = Create("Frame", {
     Size = UDim2.new(1, 0, 0, 42),
     BackgroundColor3 = Theme.BgSidebar,
@@ -2287,7 +2450,6 @@ local CloseBtn = Create("TextButton", {
     Font = Enum.Font.GothamBold,
 }, Topbar)
 
--- Sidebar
 local Sidebar = Create("Frame", {
     Size = UDim2.new(0, 122, 1, -42),
     Position = UDim2.fromOffset(0, 42),
@@ -2340,14 +2502,12 @@ Create("TextLabel", {
     TextTruncate = Enum.TextTruncate.AtEnd,
 }, UserFooter)
 
--- Content Area
 local ContentArea = Create("Frame", {
     Size = UDim2.new(1, -122, 1, -42),
     Position = UDim2.fromOffset(122, 42),
     BackgroundTransparency = 1,
 }, MainFrame)
 
--- Backdrop & Side Pop-up
 local PopupBackdrop = Create("TextButton", {
     Name = "DropdownBackdrop",
     Size = UDim2.new(1, 0, 1, -42),
@@ -2440,9 +2600,15 @@ CloseBtn.MouseButton1Click:Connect(function()
     States.BeatSurvivor = false
     States.FleeKiller = false
     States.FirstPersonSurvivor = false
+    States.AUTO_Attack = false
+    States.HITBOX_Enabled = false
+    States.KILLER_InfLunge = false
     VD.BypassGate = false
     VD.SURV_FirstPerson = false
     VD.SURV_FleeKiller = false
+    VD.AUTO_Attack = false
+    VD.HITBOX_Enabled = false
+    VD.KILLER_InfLunge = false
     GenBypass.Enabled = false
     SyncFakeGenVisibility()
     SyncFakeParryVisibility()
@@ -2450,6 +2616,9 @@ CloseBtn.MouseButton1Click:Connect(function()
     ResetParryState()
     VD_RestoreGateParts()
     RestoreFirstPersonCamera()
+    RestoreAllHitboxes()
+    VD_UpdateInfiniteLunge()
+    if HitboxCleanupConn then HitboxCleanupConn:Disconnect(); HitboxCleanupConn = nil end
     for kChar in pairs(ParryAttached) do
         ClearParryConnections(kChar)
     end
@@ -2840,7 +3009,7 @@ Create("TextLabel", {
     Size = UDim2.new(1, -24, 0, 18),
     Position = UDim2.fromOffset(14, 38),
     BackgroundTransparency = 1,
-    Text = "ESP V2 + Bypass Gate + FP Survivor + Flee Killer + Beat Survivor + 5 Modules.",
+    Text = "ESP V2 + Bypass Gate + Killer Combat (Inf Lunge, Hitbox, Auto Attack).",
     TextColor3 = Theme.TextMuted,
     TextSize = 11,
     Font = Enum.Font.Gotham,
@@ -3008,10 +3177,29 @@ end)
 
 -- 4. KILLER
 local CombatSec = CreateAccordion(KillerPage, "Combat & Hitbox", true)
-AddToggle(CombatSec, "Auto Attack", false, function(s) States.AutoAttack = s end)
-AddToggle(CombatSec, "Hitbox Expand", false, function(s) States.HitboxExpand = s end)
-AddInput(CombatSec, "Hitbox Size", "10", "10", function(v) States.HitboxSize = tonumber(v) or 10 end)
-AddToggle(CombatSec, "Infinite Lunge", false, function(s) States.InfiniteLunge = s end)
+AddToggle(CombatSec, "Auto Attack", false, function(s)
+    States.AUTO_Attack = s
+    VD.AUTO_Attack = s
+end)
+AddInput(CombatSec, "Auto Attack Range", "12", "12", function(v)
+    States.AUTO_AttackRange = math.clamp(tonumber(v) or 12, 4, 30)
+    VD.AUTO_AttackRange = States.AUTO_AttackRange
+end)
+AddToggle(CombatSec, "Hitbox Expand", false, function(s)
+    States.HITBOX_Enabled = s
+    VD.HITBOX_Enabled = s
+    pcall(KYS_UpdateHitboxes)
+end)
+AddInput(CombatSec, "Hitbox Size", "10", "10", function(v)
+    States.HITBOX_Size = math.clamp(tonumber(v) or 10, 2, 50)
+    VD.HITBOX_Size = States.HITBOX_Size
+    pcall(KYS_UpdateHitboxes)
+end)
+AddToggle(CombatSec, "Infinite Lunge", false, function(s)
+    States.KILLER_InfLunge = s
+    VD.KILLER_InfLunge = s
+    pcall(VD_UpdateInfiniteLunge)
+end)
 AddToggle(CombatSec, "Target Lock", false, function(s) States.TargetLock = s end)
 AddToggle(CombatSec, "Beat Killer", false, function(s) States.BeatKiller = s end)
 
@@ -3077,7 +3265,7 @@ AddButton(MiscSec, "Copy Avatar", "Copy", false, function() end)
 SelectInfo()
 
 -- ============================================================
--- SURVIVOR ENGINE FIX (Skillcheck, Swift Vault, Pallet Reflex + PalletDropEvent)
+-- SURVIVOR & KILLER ENGINE LOOP
 -- ============================================================
 local UsedPalletDrops = {}
 
@@ -3472,6 +3660,11 @@ table.insert(SurvivorConnections, RunService.Heartbeat:Connect(function()
     end
 
     CheckPalletReflex()
+
+    -- Killer Combat Loop
+    pcall(VD_UpdateInfiniteLunge)
+    pcall(KYS_UpdateHitboxes)
+    pcall(KYS_AutoAttack)
 end))
 
 -- ============================================================
