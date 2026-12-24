@@ -1,9 +1,8 @@
 --[[
-    ZedHub UI - Violence District (Full Fixed + PalletDropEvent Reflex + 5 Modules + Gate/FP/Flee/Beat + Killer Combat + Myers Stalker)
+    ZedHub UI - Violence District (Full Fixed + PalletDropEvent Reflex + 5 Modules + Gate/FP/Flee/Beat + Killer Combat)
     Theme: Purple Dahlia Transparent (Glass) + Animated Rainbow Border
     Side Pop-up Dropdown (Click Outside to Close) + Floating Serif "Z" Minimize Button
     Mobile Delta Ready + ESP V2 + Pallet Fix + Hook Counter + No Fog + Fullbright + Weather Themes + Auto Parry + Swift Vault + Auto Skillcheck + Pallet Reflex Stun + Camera Engine
-    Added: Custom Mask + Killer Ability Trigger + Beat Killer + Myers (Stalker) Grab UI
 ]]
 
 local Players = game:GetService("Players")
@@ -15,10 +14,6 @@ local VirtualInputManager = game:GetService("VirtualInputManager")
 local Lighting = game:GetService("Lighting")
 local ContentProvider = game:GetService("ContentProvider")
 local Stats = game:GetService("Stats")
-
-local function Env()
-    return (getgenv and getgenv()) or _G
-end
 
 local LocalPlayer = Players.LocalPlayer
 local ParentGui = (gethui and gethui()) or game:GetService("CoreGui") or LocalPlayer:WaitForChild("PlayerGui")
@@ -146,8 +141,6 @@ local States = {
     AutoKickGen = false, BlockAllVaults = false, AntiBlind = false,
     RemovePalletWrong = false, NoSlowdown = false, BeatKiller = false,
     TargetLock = false, KillerAbility = "None",
-    CustomMaskEnabled = false, CustomMaskId = "",
-    MyersGrabEnabled = false, MyersGrabLockDrag = false,
 
     -- Aim
     Aimbot = false, AimFOV = 120, AimSmooth = 0.2, AimVisCheck = true, AimPrediction = false,
@@ -177,7 +170,6 @@ local VD = {
     _KystBypassGate = 0,
     _LastFinishPos = nil,
     _BeatSurvivorDone = false,
-    _BeatKillerDone = false,
 }
 
 local VD_GateOriginal = {}
@@ -210,7 +202,7 @@ local function GetLocalRoot()
 end
 
 -- ============================================================
--- KILLER COMBAT + MYERS (STALKER) GRAB + CUSTOM MASK
+-- KILLER COMBAT: INFINITE LUNGE, HITBOX EXPAND & AUTO ATTACK
 -- ============================================================
 local VD_OriginalLungeBoost = nil
 local VD_LastCharacter = nil
@@ -331,9 +323,10 @@ end
 local KYS_AutoAttack
 local LastAutoAttackClock = 0
 
-do
+do -- begin Auto Features scope
     local function getCurrentRoot()
-        return GetLocalRoot()
+        local root = GetLocalRoot()
+        return root
     end
 
     KYS_AutoAttack = function()
@@ -370,280 +363,7 @@ do
             end
         end
     end
-end
-
-function VD_RunBeatKiller()
-    if GetRole(LocalPlayer) ~= "Killer" then return end
-    if VD._BeatKillerDone then return end
-    VD._BeatKillerDone = true
-
-    task.spawn(function()
-        task.delay(4, function()
-            VD._BeatKillerDone = false
-        end)
-
-        for _ = 1, 8 do
-            local char = LocalPlayer.Character
-            local root = char and char:FindFirstChild("HumanoidRootPart")
-            if not root or not root.Parent then break end
-
-            pcall(function()
-                local remotes = ReplicatedStorage:FindFirstChild("Remotes")
-                local gameFold = remotes and remotes:FindFirstChild("Game")
-                local event = gameFold and gameFold:FindFirstChild("PlayerActionEvent")
-                if event then
-                    if event:IsA("RemoteEvent") then
-                        event:FireServer("KILLER_WIN", 200)
-                        event:FireServer("COMPLETED", 200)
-                    elseif event:IsA("BindableEvent") then
-                        event:Fire("KILLER_WIN", 200)
-                    end
-                end
-            end)
-
-            pcall(function()
-                char:SetAttribute("Stunned", false)
-                char:SetAttribute("Blind", false)
-                char:SetAttribute("Slowed", false)
-                char:SetAttribute("AttackCooldown", 0)
-            end)
-
-            task.wait(0.25)
-        end
-    end)
-end
-
--- Myers (Stalker) Grab
-local MyersGrabData = {
-    Enabled = false,
-    UI = nil,
-    Button = nil,
-    DragLocked = false,
-    Dragging = false,
-    DragStart = nil,
-    DragStartPos = nil,
-    InputConn = nil,
-    HotkeyCode = Enum.KeyCode.H,
-}
-
-local function getMyersTarget()
-    local char = LocalPlayer.Character
-    if not char then return nil end
-    local myHRP = char:FindFirstChild("HumanoidRootPart")
-    if not myHRP then return nil end
-    local candidates = {}
-    for _, player in ipairs(Players:GetPlayers()) do
-        if player ~= LocalPlayer and IsSurvivor(player) and player.Character then
-            local hrp = player.Character:FindFirstChild("HumanoidRootPart")
-            local hum = player.Character:FindFirstChildOfClass("Humanoid")
-            if hrp and hum and hum.Health > 0 then
-                table.insert(candidates, {
-                    player = player,
-                    dist = (hrp.Position - myHRP.Position).Magnitude,
-                })
-            end
-        end
-    end
-    table.sort(candidates, function(a, b) return a.dist < b.dist end)
-    return candidates[1] and candidates[1].player or nil
-end
-
-function doMyersGrab()
-    if GetRole(LocalPlayer) ~= "Killer" then return end
-    local target = getMyersTarget()
-    if not target or not target.Character then return end
-    pcall(function()
-        local remotes = ReplicatedStorage:FindFirstChild("Remotes")
-        local stalker = remotes and remotes:FindFirstChild("Killers") and remotes.Killers:FindFirstChild("Stalker")
-        local grab = stalker and stalker:FindFirstChild("grab")
-        if grab and grab:IsA("RemoteEvent") then
-            grab:FireServer(target.Character)
-        end
-    end)
-end
-
-local function SyncMyersGrabVisibility()
-    if MyersGrabData.Button then
-        MyersGrabData.Button.Visible = (MyersGrabData.Enabled == true) and (GetRole(LocalPlayer) == "Killer")
-    end
-end
-
-local function setupMyersGrabBtn()
-    local gui = LocalPlayer:WaitForChild("PlayerGui")
-    local oldUI = gui:FindFirstChild("MyersGrabUI")
-    if oldUI then oldUI:Destroy() end
-    if MyersGrabData.InputConn then
-        MyersGrabData.InputConn:Disconnect()
-        MyersGrabData.InputConn = nil
-    end
-
-    local screenGui = Instance.new("ScreenGui")
-    screenGui.Name = "MyersGrabUI"
-    screenGui.ResetOnSpawn = false
-    screenGui.IgnoreGuiInset = true
-    screenGui.Parent = gui
-
-    local btn = Instance.new("ImageButton")
-    btn.Name = "MyersGrabButton"
-    btn.Size = UDim2.new(0, 60, 0, 60)
-    btn.Position = UDim2.new(0.7, 0, 0.75, 0)
-    btn.AnchorPoint = Vector2.new(0.5, 0.5)
-    btn.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
-    btn.BackgroundTransparency = 0.15
-    btn.AutoButtonColor = true
-    btn.Visible = false
-    btn.ZIndex = 10
-    btn.Parent = screenGui
-    Instance.new("UICorner", btn).CornerRadius = UDim.new(1, 0)
-
-    local s = Instance.new("UIStroke", btn)
-    s.Color = Color3.fromRGB(255, 255, 255)
-    s.Thickness = 2
-    s.Transparency = 0.2
-
-    local lbl = Instance.new("TextLabel", btn)
-    lbl.Size = UDim2.new(1, 0, 1, 0)
-    lbl.BackgroundTransparency = 1
-    lbl.Text = "GRAB"
-    lbl.TextColor3 = Color3.fromRGB(255, 255, 255)
-    lbl.TextScaled = true
-    lbl.Font = Enum.Font.GothamBlack
-    lbl.ZIndex = 11
-
-    local function applyShine(obj, baseColor)
-        local grad = Instance.new("UIGradient", obj)
-        grad.Color = ColorSequence.new({
-            ColorSequenceKeypoint.new(0, baseColor),
-            ColorSequenceKeypoint.new(0.4, baseColor),
-            ColorSequenceKeypoint.new(0.5, Color3.fromRGB(255, 255, 255)),
-            ColorSequenceKeypoint.new(0.6, baseColor),
-            ColorSequenceKeypoint.new(1, baseColor)
-        })
-        grad.Rotation = 45
-        grad.Offset = Vector2.new(-1, -1)
-        TweenService:Create(grad, TweenInfo.new(2, Enum.EasingStyle.Linear, Enum.EasingDirection.InOut, -1), { Offset = Vector2.new(1, 1) }):Play()
-    end
-
-    applyShine(btn, Color3.fromRGB(20, 0, 30))
-    applyShine(lbl, Color3.fromRGB(255, 0, 255))
-    applyShine(s, Color3.fromRGB(255, 0, 255))
-
-    btn.InputBegan:Connect(function(input)
-        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-            if MyersGrabData.DragLocked then return end
-            MyersGrabData.Dragging = true
-            MyersGrabData.DragStart = input.Position
-            MyersGrabData.DragStartPos = btn.Position
-        end
-    end)
-
-    MyersGrabData.InputConn = UserInputService.InputChanged:Connect(function(input)
-        if MyersGrabData.Dragging and not MyersGrabData.DragLocked
-            and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
-            local delta = input.Position - MyersGrabData.DragStart
-            btn.Position = UDim2.new(
-                MyersGrabData.DragStartPos.X.Scale, MyersGrabData.DragStartPos.X.Offset + delta.X,
-                MyersGrabData.DragStartPos.Y.Scale, MyersGrabData.DragStartPos.Y.Offset + delta.Y
-            )
-        end
-    end)
-
-    btn.InputEnded:Connect(function(input)
-        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-            MyersGrabData.Dragging = false
-        end
-    end)
-
-    btn.MouseButton1Click:Connect(function()
-        if MyersGrabData.Enabled then
-            doMyersGrab()
-        end
-    end)
-
-    MyersGrabData.UI = screenGui
-    MyersGrabData.Button = btn
-    SyncMyersGrabVisibility()
-end
-
-function setMyersGrab(v)
-    MyersGrabData.Enabled = (v == true)
-    States.MyersGrabEnabled = MyersGrabData.Enabled
-    SyncMyersGrabVisibility()
-end
-
-function setMyersDragLocked(v)
-    MyersGrabData.DragLocked = (v == true)
-    States.MyersGrabLockDrag = MyersGrabData.DragLocked
-end
-
-setupMyersGrabBtn()
-
-local function TriggerKillerAbility(abilityName)
-    if not abilityName or abilityName == "None" then return end
-    if GetRole(LocalPlayer) ~= "Killer" then return end
-    if abilityName == "Myers Grab" then
-        doMyersGrab()
-        return
-    end
-    pcall(function()
-        local remotes = ReplicatedStorage:FindFirstChild("Remotes")
-        if remotes then
-            for _, desc in ipairs(remotes:GetDescendants()) do
-                if desc:IsA("RemoteEvent") then
-                    local n = desc.Name:lower()
-                    if n:find("ability") or n:find("power") or n:find("skill") or n:find("killer") then
-                        pcall(function() desc:FireServer(abilityName) end)
-                    end
-                end
-            end
-        end
-    end)
-end
-
-local CustomMaskClone = nil
-local function ClearCustomMask()
-    if CustomMaskClone then
-        pcall(function() CustomMaskClone:Destroy() end)
-        CustomMaskClone = nil
-    end
-end
-
-local function ApplyCustomMask()
-    ClearCustomMask()
-    if not States.CustomMaskEnabled then return end
-
-    local assetId = tostring(States.CustomMaskId or ""):match("%d+")
-    if not assetId then return end
-
-    local char = LocalPlayer.Character
-    local head = char and char:FindFirstChild("Head")
-    if not head then return end
-
-    pcall(function()
-        local objects = game:GetObjects("rbxassetid://" .. assetId)
-        local item = objects and objects[1]
-        if not item then return end
-
-        item.Name = "ZedHub_CustomMask"
-        if item:IsA("Accessory") then
-            local handle = item:FindFirstChild("Handle")
-            if handle then
-                handle.CanCollide = false
-                handle.Massless = true
-                local weld = Instance.new("WeldConstraint")
-                weld.Part0 = head
-                weld.Part1 = handle
-                weld.Parent = handle
-                handle.CFrame = head.CFrame * CFrame.new(0, 0.05, -0.1)
-            end
-            item.Parent = char
-            CustomMaskClone = item
-        elseif item:IsA("BasePart") or item:IsA("Model") then
-            item.Parent = char
-            CustomMaskClone = item
-        end
-    end)
-end
+end -- end Auto Features scope
 
 -- ============================================================
 -- BYPASS GATE, FIRST PERSON SURVIVOR, FLEE KILLER & BEAT SURVIVOR
@@ -697,19 +417,18 @@ function VD_UpdateBypassGate()
     end
 end
 
-Env().KYS_fpWasSet = false
-Env().KYS_fpOriginal = nil
+getgenv().KYS_fpWasSet = false
+getgenv().KYS_fpOriginal = nil
 
 function RestoreFirstPersonCamera()
-    local env = Env()
-    if not env.KYS_fpWasSet then return end
-    env.KYS_fpWasSet = false
+    if not getgenv().KYS_fpWasSet then return end
+    getgenv().KYS_fpWasSet = false
 
     pcall(function()
-        if env.KYS_fpOriginal then
-            LocalPlayer.CameraMode = env.KYS_fpOriginal.CameraMode or Enum.CameraMode.Classic
-            LocalPlayer.CameraMaxZoomDistance = env.KYS_fpOriginal.CameraMaxZoomDistance or 128
-            LocalPlayer.CameraMinZoomDistance = env.KYS_fpOriginal.CameraMinZoomDistance or 0.5
+        if getgenv().KYS_fpOriginal then
+            LocalPlayer.CameraMode = getgenv().KYS_fpOriginal.CameraMode or Enum.CameraMode.Classic
+            LocalPlayer.CameraMaxZoomDistance = getgenv().KYS_fpOriginal.CameraMaxZoomDistance or 128
+            LocalPlayer.CameraMinZoomDistance = getgenv().KYS_fpOriginal.CameraMinZoomDistance or 0.5
         else
             LocalPlayer.CameraMode = Enum.CameraMode.Classic
             LocalPlayer.CameraMaxZoomDistance = 128
@@ -728,18 +447,17 @@ function RestoreFirstPersonCamera()
         end
     end
 
-    env.KYS_fpOriginal = nil
+    getgenv().KYS_fpOriginal = nil
 end
 
 local FirstPersonConn = RunService.RenderStepped:Connect(function()
     VD.SURV_FirstPerson = States.FirstPersonSurvivor == true
-    local env = Env()
     pcall(function()
         if VD.SURV_FirstPerson then
             local isSurvivor = LocalPlayer.Team and LocalPlayer.Team.Name == "Survivors"
             if isSurvivor then
-                if not env.KYS_fpWasSet then
-                    env.KYS_fpOriginal = {
+                if not getgenv().KYS_fpWasSet then
+                    getgenv().KYS_fpOriginal = {
                         CameraMode = LocalPlayer.CameraMode,
                         CameraMaxZoomDistance = LocalPlayer.CameraMaxZoomDistance,
                         CameraMinZoomDistance = LocalPlayer.CameraMinZoomDistance,
@@ -765,11 +483,11 @@ local FirstPersonConn = RunService.RenderStepped:Connect(function()
                     end
                 end
 
-                env.KYS_fpWasSet = true
-            elseif env.KYS_fpWasSet then
+                getgenv().KYS_fpWasSet = true
+            elseif getgenv().KYS_fpWasSet then
                 RestoreFirstPersonCamera()
             end
-        elseif env.KYS_fpWasSet then
+        elseif getgenv().KYS_fpWasSet then
             RestoreFirstPersonCamera()
         end
     end)
@@ -899,22 +617,20 @@ for _, v in ipairs(Lighting:GetChildren()) do
     end
 end
 
-local env0 = Env()
-env0.KYS_FogCache = {}
-env0.VD_CurrentSky = nil
-env0.VD_ParticleAnchor = nil
-env0.VD_WeatherCC = nil
-env0.VD_WeatherAtmosphere = nil
+getgenv().KYS_FogCache = {}
+getgenv().VD_CurrentSky = nil
+getgenv().VD_ParticleAnchor = nil
+getgenv().VD_WeatherCC = nil
+getgenv().VD_WeatherAtmosphere = nil
 
 local function RemoveFog()
-    local env = Env()
     pcall(function()
         local map = workspace:FindFirstChild("Map")
         if map then
             for _, obj in ipairs(map:GetDescendants()) do
                 if obj.Name:lower():find("fog") or obj:IsA("Atmosphere") or obj:IsA("BloomEffect") or obj:IsA("BlurEffect") or obj:IsA("ColorCorrectionEffect") then
-                    if not env.KYS_FogCache[obj] then
-                        env.KYS_FogCache[obj] = {
+                    if not getgenv().KYS_FogCache[obj] then
+                        getgenv().KYS_FogCache[obj] = {
                             enabled = obj:IsA("PostEffect") and obj.Enabled or true,
                             parent = obj.Parent,
                         }
@@ -927,8 +643,8 @@ local function RemoveFog()
     pcall(function()
         for _, obj in ipairs(Lighting:GetChildren()) do
             if obj.Name ~= "VD_WeatherAtmosphere" and (obj:IsA("Atmosphere") or obj.Name:lower():find("fog")) then
-                if not env.KYS_FogCache[obj] then
-                    env.KYS_FogCache[obj] = {
+                if not getgenv().KYS_FogCache[obj] then
+                    getgenv().KYS_FogCache[obj] = {
                         enabled = true,
                         parent = obj.Parent,
                         density = obj:IsA("Atmosphere") and obj.Density or nil,
@@ -943,9 +659,8 @@ local function RemoveFog()
 end
 
 local function RestoreFog()
-    local env = Env()
     pcall(function()
-        for obj, data in pairs(env.KYS_FogCache) do
+        for obj, data in pairs(getgenv().KYS_FogCache) do
             if obj and data.parent then
                 if obj:IsA("PostEffect") then
                     obj.Enabled = data.enabled
@@ -957,7 +672,7 @@ local function RestoreFog()
                 end
             end
         end
-        env.KYS_FogCache = {}
+        getgenv().KYS_FogCache = {}
         Lighting.FogEnd = originalLighting.FogEnd or 1000
         Lighting.FogStart = originalLighting.FogStart or 0
     end)
@@ -1010,7 +725,7 @@ local KYS_WeatherPresets = {
 }
 
 local function VD_UpdateWeatherAnchor()
-    local anchor = Env().VD_ParticleAnchor
+    local anchor = getgenv().VD_ParticleAnchor
     if not anchor then return end
 
     if anchor.Parent ~= workspace then
@@ -1039,24 +754,23 @@ local function VD_UpdateWeatherAnchor()
 end
 
 local function VD_ApplyWeather(themeName)
-    local env = Env()
     local theme = KYS_WeatherPresets[themeName] or KYS_WeatherPresets["Default"]
 
-    if env.VD_CurrentSky and env.VD_CurrentSky.Parent then env.VD_CurrentSky:Destroy() end
-    env.VD_CurrentSky = nil
+    if getgenv().VD_CurrentSky and getgenv().VD_CurrentSky.Parent then getgenv().VD_CurrentSky:Destroy() end
+    getgenv().VD_CurrentSky = nil
 
-    if env.VD_WeatherCC and env.VD_WeatherCC.Parent then env.VD_WeatherCC:Destroy() end
-    env.VD_WeatherCC = nil
+    if getgenv().VD_WeatherCC and getgenv().VD_WeatherCC.Parent then getgenv().VD_WeatherCC:Destroy() end
+    getgenv().VD_WeatherCC = nil
 
-    if env.VD_WeatherAtmosphere and env.VD_WeatherAtmosphere.Parent then env.VD_WeatherAtmosphere:Destroy() end
-    env.VD_WeatherAtmosphere = nil
+    if getgenv().VD_WeatherAtmosphere and getgenv().VD_WeatherAtmosphere.Parent then getgenv().VD_WeatherAtmosphere:Destroy() end
+    getgenv().VD_WeatherAtmosphere = nil
 
     if theme.Atmosphere then
         local atm = Instance.new("Atmosphere")
         atm.Name = "VD_WeatherAtmosphere"
         for k, v in pairs(theme.Atmosphere) do pcall(function() atm[k] = v end) end
         atm.Parent = Lighting
-        env.VD_WeatherAtmosphere = atm
+        getgenv().VD_WeatherAtmosphere = atm
     end
 
     if theme.CC then
@@ -1064,7 +778,7 @@ local function VD_ApplyWeather(themeName)
         cc.Name = "VD_WeatherCC"
         for k, v in pairs(theme.CC) do pcall(function() cc[k] = v end) end
         cc.Parent = Lighting
-        env.VD_WeatherCC = cc
+        getgenv().VD_WeatherCC = cc
     end
 
     if theme.Lighting then
@@ -1085,10 +799,10 @@ local function VD_ApplyWeather(themeName)
 
     if States.NoFog then RemoveFog() end
 
-    if env.VD_ParticleAnchor and env.VD_ParticleAnchor.Parent then
-        env.VD_ParticleAnchor:Destroy()
+    if getgenv().VD_ParticleAnchor and getgenv().VD_ParticleAnchor.Parent then
+        getgenv().VD_ParticleAnchor:Destroy()
     end
-    env.VD_ParticleAnchor = nil
+    getgenv().VD_ParticleAnchor = nil
 
     if theme.Particle then
         local anchor = Instance.new("Part")
@@ -1120,7 +834,7 @@ local function VD_ApplyWeather(themeName)
         pe.Parent = anchor
 
         anchor.Parent = workspace
-        env.VD_ParticleAnchor = anchor
+        getgenv().VD_ParticleAnchor = anchor
 
         if theme.Particle.Texture then
             task.spawn(function()
@@ -1437,39 +1151,36 @@ Players.PlayerAdded:Connect(SetupParryPlayer)
 -- ============================================================
 -- CAMERA ENGINE (FOV, Third Person Killer, Shift Lock, Infinity Zoom)
 -- ============================================================
-local envCam = Env()
-envCam.KYS_OriginalFOV          = nil
-envCam.KYS_OriginalCameraType   = nil
-envCam.KYS_OriginalCameraOffset = nil
-envCam.KYS_OriginalMaxZoom      = nil
-envCam.KYS_ThirdPersonWasActive = false
-envCam.KYS_FOVWasActive         = false
-envCam.KYS_ZoomWasActive        = false
-envCam.KYS_shiftLockWasActive   = false
+getgenv().KYS_OriginalFOV          = nil
+getgenv().KYS_OriginalCameraType   = nil
+getgenv().KYS_OriginalCameraOffset = nil
+getgenv().KYS_OriginalMaxZoom      = nil
+getgenv().KYS_ThirdPersonWasActive = false
+getgenv().KYS_FOVWasActive         = false
+getgenv().KYS_ZoomWasActive        = false
+getgenv().KYS_shiftLockWasActive   = false
 
 local function UpdateCameraFOV()
-    local env = Env()
     local cam = workspace.CurrentCamera
     if not cam then return end
     local targetFOV = tonumber(States.CameraFOV) or 70
 
     if targetFOV ~= 70 then
-        if not env.KYS_FOVWasActive then
-            env.KYS_OriginalFOV = cam.FieldOfView
-            env.KYS_FOVWasActive = true
+        if not getgenv().KYS_FOVWasActive then
+            getgenv().KYS_OriginalFOV = cam.FieldOfView
+            getgenv().KYS_FOVWasActive = true
         end
         cam.FieldOfView = math.clamp(targetFOV, 30, 120)
-    elseif env.KYS_FOVWasActive then
-        if env.KYS_OriginalFOV then
-            cam.FieldOfView = env.KYS_OriginalFOV
+    elseif getgenv().KYS_FOVWasActive then
+        if getgenv().KYS_OriginalFOV then
+            cam.FieldOfView = getgenv().KYS_OriginalFOV
         end
-        env.KYS_OriginalFOV = nil
-        env.KYS_FOVWasActive = false
+        getgenv().KYS_OriginalFOV = nil
+        getgenv().KYS_FOVWasActive = false
     end
 end
 
 local function UpdateThirdPerson()
-    local env = Env()
     local cam = workspace.CurrentCamera
     if not cam then return end
     local shouldBeActive = States.ThirdPersonKiller and GetRole(LocalPlayer) == "Killer"
@@ -1477,30 +1188,29 @@ local function UpdateThirdPerson()
     local hum = char and char:FindFirstChildOfClass("Humanoid")
 
     if shouldBeActive then
-        if not env.KYS_ThirdPersonWasActive then
-            env.KYS_OriginalCameraType = cam.CameraType
-            env.KYS_OriginalCameraOffset = hum and hum.CameraOffset or Vector3.new(0, 0, 0)
-            env.KYS_ThirdPersonWasActive = true
+        if not getgenv().KYS_ThirdPersonWasActive then
+            getgenv().KYS_OriginalCameraType = cam.CameraType
+            getgenv().KYS_OriginalCameraOffset = hum and hum.CameraOffset or Vector3.new(0, 0, 0)
+            getgenv().KYS_ThirdPersonWasActive = true
         end
         cam.CameraType = Enum.CameraType.Custom
         if hum then
             hum.CameraOffset = Vector3.new(2, 1, 8)
         end
-    elseif env.KYS_ThirdPersonWasActive then
-        if env.KYS_OriginalCameraType then
-            cam.CameraType = env.KYS_OriginalCameraType
-            env.KYS_OriginalCameraType = nil
+    elseif getgenv().KYS_ThirdPersonWasActive then
+        if getgenv().KYS_OriginalCameraType then
+            cam.CameraType = getgenv().KYS_OriginalCameraType
+            getgenv().KYS_OriginalCameraType = nil
         end
         if hum then
-            hum.CameraOffset = env.KYS_OriginalCameraOffset or Vector3.new(0, 0, 0)
+            hum.CameraOffset = getgenv().KYS_OriginalCameraOffset or Vector3.new(0, 0, 0)
         end
-        env.KYS_OriginalCameraOffset = nil
-        env.KYS_ThirdPersonWasActive = false
+        getgenv().KYS_OriginalCameraOffset = nil
+        getgenv().KYS_ThirdPersonWasActive = false
     end
 end
 
 local function UpdateShiftLock()
-    local env = Env()
     local char = LocalPlayer.Character
     local hum  = char and char:FindFirstChildOfClass("Humanoid")
     local root = char and char:FindFirstChild("HumanoidRootPart")
@@ -1509,31 +1219,30 @@ local function UpdateShiftLock()
     if States.ShiftLock then
         if not char or not root or not cam then return end
         if hum then hum.AutoRotate = false end
-        env.KYS_shiftLockWasActive = true
+        getgenv().KYS_shiftLockWasActive = true
 
         local flatLook = Vector3.new(cam.CFrame.LookVector.X, 0, cam.CFrame.LookVector.Z)
         if flatLook.Magnitude > 0.001 then
             local lookUnit = flatLook.Unit
             root.CFrame = CFrame.new(root.Position, root.Position + lookUnit)
         end
-    elseif env.KYS_shiftLockWasActive then
+    elseif getgenv().KYS_shiftLockWasActive then
         if hum then hum.AutoRotate = true end
-        env.KYS_shiftLockWasActive = false
+        getgenv().KYS_shiftLockWasActive = false
     end
 end
 
 local function UpdateInfinityZoom()
-    local env = Env()
     if States.InfinityZoom then
-        if not env.KYS_ZoomWasActive then
-            env.KYS_OriginalMaxZoom = LocalPlayer.CameraMaxZoomDistance
-            env.KYS_ZoomWasActive = true
+        if not getgenv().KYS_ZoomWasActive then
+            getgenv().KYS_OriginalMaxZoom = LocalPlayer.CameraMaxZoomDistance
+            getgenv().KYS_ZoomWasActive = true
         end
         LocalPlayer.CameraMaxZoomDistance = 1000
-    elseif env.KYS_ZoomWasActive then
-        LocalPlayer.CameraMaxZoomDistance = env.KYS_OriginalMaxZoom or 128
-        env.KYS_OriginalMaxZoom = nil
-        env.KYS_ZoomWasActive = false
+    elseif getgenv().KYS_ZoomWasActive then
+        LocalPlayer.CameraMaxZoomDistance = getgenv().KYS_OriginalMaxZoom or 128
+        getgenv().KYS_OriginalMaxZoom = nil
+        getgenv().KYS_ZoomWasActive = false
     end
 end
 
@@ -1905,7 +1614,7 @@ end)
 -- ============================================================
 -- 5 INTEGRATED MODULES: FAKE GEN, FAKE PARRY, ANTI KNOCK, AUTO DODGE SPEAR, BYPASS GEN
 -- ============================================================
-Env().KYS_FakeGenTrack = nil
+getgenv().KYS_FakeGenTrack = nil
 local FakeGenData = {
     UI = nil, Button = nil, DragLocked = false, Dragging = false,
     DragStart = nil, DragStartPos = nil, InputConn = nil,
@@ -1919,26 +1628,24 @@ local function SetFakeGenButtonState(active)
 end
 
 local function SyncFakeGenVisibility()
-    local env = Env()
     if FakeGenData.Button then
         FakeGenData.Button.Visible = (States.FakeGenerator == true)
     end
-    if not States.FakeGenerator and env.KYS_FakeGenTrack then
-        pcall(function() env.KYS_FakeGenTrack:Stop() end)
-        env.KYS_FakeGenTrack = nil
+    if not States.FakeGenerator and getgenv().KYS_FakeGenTrack then
+        pcall(function() getgenv().KYS_FakeGenTrack:Stop() end)
+        getgenv().KYS_FakeGenTrack = nil
         SetFakeGenButtonState(false)
     end
 end
 
 function VD_ToggleFakeGen()
-    local env = Env()
     if not States.FakeGenerator then
         SyncFakeGenVisibility()
         return
     end
-    if env.KYS_FakeGenTrack then
-        pcall(function() env.KYS_FakeGenTrack:Stop() end)
-        env.KYS_FakeGenTrack = nil
+    if getgenv().KYS_FakeGenTrack then
+        pcall(function() getgenv().KYS_FakeGenTrack:Stop() end)
+        getgenv().KYS_FakeGenTrack = nil
         SetFakeGenButtonState(false)
         return
     end
@@ -1953,7 +1660,7 @@ function VD_ToggleFakeGen()
         track.Looped = true
         track.Priority = Enum.AnimationPriority.Action
         track:Play()
-        env.KYS_FakeGenTrack = track
+        getgenv().KYS_FakeGenTrack = track
         SetFakeGenButtonState(true)
     end)
 end
@@ -2038,7 +1745,7 @@ local FakeParryAnimations = {
     Fih = "rbxassetid://123307242865945",
     BloodShield = "rbxassetid://75939529748815",
 }
-Env().KYS_FakeParryTrack = nil
+getgenv().KYS_FakeParryTrack = nil
 
 local FakeParryData = {
     UI = nil, Button = nil, DragLocked = false, Dragging = false,
@@ -2046,22 +1753,21 @@ local FakeParryData = {
 }
 
 function VD_PlayFakeParry()
-    local env = Env()
     pcall(function()
         local char = LocalPlayer.Character
         local hum = char and char:FindFirstChildOfClass("Humanoid")
         if not hum then return end
         local animator = hum:FindFirstChildOfClass("Animator") or Instance.new("Animator", hum)
-        if env.KYS_FakeParryTrack then
-            pcall(function() env.KYS_FakeParryTrack:Stop() end)
-            env.KYS_FakeParryTrack = nil
+        if getgenv().KYS_FakeParryTrack then
+            pcall(function() getgenv().KYS_FakeParryTrack:Stop() end)
+            getgenv().KYS_FakeParryTrack = nil
         end
         local anim = Instance.new("Animation")
         anim.AnimationId = FakeParryAnimations[States.FakeParryType] or FakeParryAnimations.Enten
         local track = animator:LoadAnimation(anim)
         track.Priority = Enum.AnimationPriority.Action
         track:Play()
-        env.KYS_FakeParryTrack = track
+        getgenv().KYS_FakeParryTrack = track
     end)
 end
 
@@ -2267,18 +1973,17 @@ local function PickSafeSidestep(root, char, spearDir)
     return nil
 end
 
-Env().KYS_IsDodging = false
+getgenv().KYS_IsDodging = false
 local SpearDodgeConn = workspace.ChildAdded:Connect(function(child)
     if not ESP_Running then return end
     if child and child.Name == "Map" then
         task.delay(0.05, ScanMapRoots)
     end
 
-    local env = Env()
     if child and child.Name == "Spearprojectile" and States.AutoDodgeSpear and GetRole(LocalPlayer) == "Survivor" then
         task.spawn(function()
-            if env.KYS_IsDodging then return end
-            env.KYS_IsDodging = true
+            if getgenv().KYS_IsDodging then return end
+            getgenv().KYS_IsDodging = true
 
             pcall(function()
                 local char = LocalPlayer.Character
@@ -2307,7 +2012,7 @@ local SpearDodgeConn = workspace.ChildAdded:Connect(function(child)
                 end
             end)
 
-            env.KYS_IsDodging = false
+            getgenv().KYS_IsDodging = false
         end)
     end
 end)
@@ -2516,22 +2221,17 @@ GB_CreateButton()
 GB_UpdateButton()
 
 local RespawnConn = LocalPlayer.CharacterAdded:Connect(function()
-    local env = Env()
     VD_LastCharacter = nil
     VD_OriginalLungeBoost = nil
-    if env.KYS_FakeGenTrack then
-        pcall(function() env.KYS_FakeGenTrack:Stop() end)
-        env.KYS_FakeGenTrack = nil
+    if getgenv().KYS_FakeGenTrack then
+        pcall(function() getgenv().KYS_FakeGenTrack:Stop() end)
+        getgenv().KYS_FakeGenTrack = nil
     end
     task.wait(0.5)
     setupFakeGenBtn()
     setupFakeParryBtn()
-    setupMyersGrabBtn()
     GB_CreateButton()
     GB_UpdateButton()
-    if States.CustomMaskEnabled then
-        pcall(ApplyCustomMask)
-    end
 end)
 
 local HotkeyConn = UserInputService.InputBegan:Connect(function(input, gp)
@@ -2540,8 +2240,6 @@ local HotkeyConn = UserInputService.InputBegan:Connect(function(input, gp)
         VD_PlayFakeParry()
     elseif input.KeyCode == Enum.KeyCode.B then
         VD_ToggleFakeGen()
-    elseif input.KeyCode == MyersGrabData.HotkeyCode and MyersGrabData.Enabled then
-        doMyersGrab()
     elseif not isMobile and GenBypass.Enabled then
         if input.KeyCode == GenBypass.HotkeyCode or input.UserInputType == Enum.UserInputType.MouseButton1 then
             if not GB_IsPromptVisible() then return end
@@ -2905,8 +2603,6 @@ CloseBtn.MouseButton1Click:Connect(function()
     States.AUTO_Attack = false
     States.HITBOX_Enabled = false
     States.KILLER_InfLunge = false
-    States.BeatKiller = false
-    States.CustomMaskEnabled = false
     VD.BypassGate = false
     VD.SURV_FirstPerson = false
     VD.SURV_FleeKiller = false
@@ -2916,14 +2612,12 @@ CloseBtn.MouseButton1Click:Connect(function()
     GenBypass.Enabled = false
     SyncFakeGenVisibility()
     SyncFakeParryVisibility()
-    setMyersGrab(false)
     GB_UpdateButton()
     ResetParryState()
     VD_RestoreGateParts()
     RestoreFirstPersonCamera()
     RestoreAllHitboxes()
     VD_UpdateInfiniteLunge()
-    ClearCustomMask()
     if HitboxCleanupConn then HitboxCleanupConn:Disconnect(); HitboxCleanupConn = nil end
     for kChar in pairs(ParryAttached) do
         ClearParryConnections(kChar)
@@ -2947,10 +2641,8 @@ CloseBtn.MouseButton1Click:Connect(function()
     if FirstPersonConn then FirstPersonConn:Disconnect() end
     if FakeGenData.InputConn then FakeGenData.InputConn:Disconnect() end
     if FakeParryData.InputConn then FakeParryData.InputConn:Disconnect() end
-    if MyersGrabData.InputConn then MyersGrabData.InputConn:Disconnect() end
     if FakeGenData.UI then FakeGenData.UI:Destroy() end
     if FakeParryData.UI then FakeParryData.UI:Destroy() end
-    if MyersGrabData.UI then MyersGrabData.UI:Destroy() end
     if GenBypass.UI then GenBypass.UI:Destroy() end
     for _, c in ipairs(SurvivorConnections) do pcall(function() c:Disconnect() end) end
     table.clear(SurvivorConnections)
@@ -3317,7 +3009,7 @@ Create("TextLabel", {
     Size = UDim2.new(1, -24, 0, 18),
     Position = UDim2.fromOffset(14, 38),
     BackgroundTransparency = 1,
-    Text = "ESP V2 + Bypass Gate + Killer Combat + Myers Grab + Beat Killer.",
+    Text = "ESP V2 + Bypass Gate + Killer Combat (Inf Lunge, Hitbox, Auto Attack).",
     TextColor3 = Theme.TextMuted,
     TextSize = 11,
     Font = Enum.Font.Gotham,
@@ -3509,35 +3201,11 @@ AddToggle(CombatSec, "Infinite Lunge", false, function(s)
     pcall(VD_UpdateInfiniteLunge)
 end)
 AddToggle(CombatSec, "Target Lock", false, function(s) States.TargetLock = s end)
-AddToggle(CombatSec, "Beat Killer", false, function(s)
-    States.BeatKiller = s
-    if s then VD_RunBeatKiller() end
-end)
-AddButton(CombatSec, "Beat Killer Now", "Bypass", true, function() VD_RunBeatKiller() end)
-
-local MyersSec = CreateAccordion(KillerPage, "Myers (Stalker)", false)
-AddToggle(MyersSec, "Myers Grab Button (H)", false, function(s)
-    setMyersGrab(s)
-end)
-AddToggle(MyersSec, "Lock Grab Drag", false, function(s)
-    setMyersDragLocked(s)
-end)
-AddButton(MyersSec, "Grab Nearest Target", "Grab", true, function()
-    doMyersGrab()
-end)
+AddToggle(CombatSec, "Beat Killer", false, function(s) States.BeatKiller = s end)
 
 local AbilSec = CreateAccordion(KillerPage, "Abilities & Map Control", false)
-AddInput(AbilSec, "Custom Mask Asset ID", "Asset ID", "", function(v) States.CustomMaskId = v end)
-AddToggle(AbilSec, "Custom Mask", false, function(s)
-    States.CustomMaskEnabled = s
-    if s then ApplyCustomMask() else ClearCustomMask() end
-end)
-AddButton(AbilSec, "Apply Custom Mask", "Apply", true, function()
-    States.CustomMaskEnabled = true
-    ApplyCustomMask()
-end)
 AddDropdown(AbilSec, "Killer Ability", {"None", "Abyssal Burst", "Hidden Leap", "Jeff Frenzy", "Jason Lake Mist", "Myers Grab", "Fake Attack", "Custom Masked"}, "None", function(v) States.KillerAbility = v end, false)
-AddButton(AbilSec, "Trigger Ability", "Use", true, function() TriggerKillerAbility(States.KillerAbility) end)
+AddButton(AbilSec, "Trigger Ability", "Use", true, function() end)
 AddToggle(AbilSec, "Auto Hook", false, function(s) States.AutoHook = s end)
 AddToggle(AbilSec, "Destroy Pallets", false, function(s) States.DestroyPallets = s end)
 AddToggle(AbilSec, "Auto Kick Generator", false, function(s) States.AutoKickGen = s end)
@@ -3997,10 +3665,6 @@ table.insert(SurvivorConnections, RunService.Heartbeat:Connect(function()
     pcall(VD_UpdateInfiniteLunge)
     pcall(KYS_UpdateHitboxes)
     pcall(KYS_AutoAttack)
-    SyncMyersGrabVisibility()
-    if States.BeatKiller and not VD._BeatKillerDone then
-        pcall(VD_RunBeatKiller)
-    end
 end))
 
 -- ============================================================
@@ -4179,7 +3843,7 @@ RenderConn = RunService.RenderStepped:Connect(function(dt)
         grad.Rotation = rot
     end
 
-    if Env().VD_ParticleAnchor then
+    if getgenv().VD_ParticleAnchor then
         VD_UpdateWeatherAnchor()
     end
 
