@@ -1,5 +1,5 @@
 --[[
-    ZedHub UI - Violence District (Full Fixed + PalletDropEvent Reflex + 5 Modules + Gate/FP/Flee/Beat + Killer Combat)
+    ZedHub UI - Violence District (Full Fixed + PalletDropEvent Reflex + 5 Modules + Gate/FP/Flee/Beat + Killer Combat + Ability Bypass)
     Theme: Purple Dahlia Transparent (Glass) + Animated Rainbow Border
     Side Pop-up Dropdown (Click Outside to Close) + Floating Serif "Z" Minimize Button
     Mobile Delta Ready + ESP V2 + Pallet Fix + Hook Counter + No Fog + Fullbright + Weather Themes + Auto Parry + Swift Vault + Auto Skillcheck + Pallet Reflex Stun + Camera Engine
@@ -137,6 +137,7 @@ local States = {
     AUTO_Attack = false, AUTO_AttackRange = 12,
     HITBOX_Enabled = false, HITBOX_Size = 10,
     KILLER_InfLunge = false,
+    BypassAbilityCooldown = false,
     AutoHook = false, DestroyPallets = false,
     AutoKickGen = false, BlockAllVaults = false, AntiBlind = false,
     RemovePalletWrong = false, NoSlowdown = false, BeatKiller = false,
@@ -591,6 +592,260 @@ function VD_RunBeatSurvivor()
         end
     end)
 end
+
+-- ============================================================
+-- KILLER ABILITY COOLDOWN BYPASS, FAKE ATTACK, FLASK LASER & TRIGGER
+-- ============================================================
+local ZH_AbilityLastTrigger = 0
+local ZH_FlaskLaserFolder = nil
+
+local function ZH_NotifyAbility(text)
+    pcall(function()
+        game:GetService("StarterGui"):SetCore("SendNotification", {
+            Title = "ZedHub Ability",
+            Text = tostring(text),
+            Duration = 2.5,
+        })
+    end)
+end
+
+local function ZH_ResetAbilityCooldowns()
+    pcall(function()
+        local remotes = ReplicatedStorage:FindFirstChild("Remotes")
+        if not remotes then return end
+
+        local targets = { "Abyss", "Jeff", "The Killer", "Slasher", "Jason", "Hidden", "Stalker", "Killer" }
+        for _, desc in ipairs(remotes:GetDescendants()) do
+            if desc:IsA("NumberValue") or desc:IsA("IntValue") then
+                local n = desc.Name:lower()
+                if n:find("cd") or n:find("cooldown") or n:find("timer") then
+                    desc.Value = 0
+                end
+            elseif desc:IsA("BoolValue") then
+                local n = desc.Name:lower()
+                if n:find("cooldown") or n:find("oncd") or n:find("debounce") then
+                    desc.Value = false
+                end
+            end
+        end
+
+        for _, plr in ipairs(Players:GetPlayers()) do
+            if plr == LocalPlayer or plr.Character == LocalPlayer.Character then
+                for _, attr in ipairs({
+                    "Cooldown", "AbilityCooldown", "AbyssCD", "JeffCD",
+                    "JasonCD", "SlasherCD", "HiddenCD", "StalkerCD", "Debounce"
+                }) do
+                    pcall(function()
+                        if plr:GetAttribute(attr) ~= nil then plr:SetAttribute(attr, 0) end
+                        if LocalPlayer.Character and LocalPlayer.Character:GetAttribute(attr) ~= nil then
+                            LocalPlayer.Character:SetAttribute(attr, 0)
+                        end
+                    end)
+                end
+            end
+        end
+
+        for _, name in ipairs(targets) do
+            local fold = remotes:FindFirstChild(name, true)
+            if fold then
+                for _, rem in ipairs(fold:GetDescendants()) do
+                    if rem:IsA("RemoteEvent") then
+                        local rn = rem.Name:lower()
+                        if rn:find("reset") or rn:find("clear") or rn:find("cancelcd") then
+                            pcall(function() rem:FireServer() end)
+                        end
+                    end
+                end
+            end
+        end
+    end)
+end
+
+local function ZH_SpawnFlaskLaser(fromPos, toPos)
+    pcall(function()
+        if not fromPos or not toPos then return end
+        if not ZH_FlaskLaserFolder or not ZH_FlaskLaserFolder.Parent then
+            ZH_FlaskLaserFolder = Instance.new("Folder")
+            ZH_FlaskLaserFolder.Name = "ZH_FlaskLasers"
+            ZH_FlaskLaserFolder.Parent = workspace
+        end
+
+        local dist = (toPos - fromPos).Magnitude
+        if dist < 0.5 or dist > 250 then return end
+
+        local beam = Instance.new("Part")
+        beam.Name = "ZH_FlaskBeam"
+        beam.Anchored = true
+        beam.CanCollide = false
+        beam.Material = Enum.Material.Neon
+        beam.Color = Color3.fromRGB(168, 85, 247)
+        beam.Transparency = 0.25
+        beam.Size = Vector3.new(0.22, 0.22, dist)
+        beam.CFrame = CFrame.lookAt(fromPos, toPos) * CFrame.new(0, 0, -dist * 0.5)
+        beam.Parent = ZH_FlaskLaserFolder
+
+        task.delay(0.45, function()
+            pcall(function() beam:Destroy() end)
+        end)
+    end)
+end
+
+local function ZH_FakeAttackBait()
+    pcall(function()
+        local remotes = ReplicatedStorage:FindFirstChild("Remotes")
+        local attacks = remotes and remotes:FindFirstChild("Attacks")
+        local basicAttack = attacks and attacks:FindFirstChild("BasicAttack")
+        if basicAttack and basicAttack:IsA("RemoteEvent") then
+            basicAttack:FireServer(true)
+        end
+        local char = LocalPlayer.Character
+        local hum = char and char:FindFirstChildOfClass("Humanoid")
+        local animator = hum and hum:FindFirstChildOfClass("Animator")
+        if animator then
+            for _, track in ipairs(animator:GetPlayingAnimationTracks()) do
+                local n = (track.Name or ""):lower()
+                if n:find("attack") or n:find("slash") or n:find("lunge") then
+                    pcall(function() track:AdjustSpeed(1.6) end)
+                end
+            end
+        end
+    end)
+end
+
+local function ZH_GetNearestSurvivor(maxDist)
+    local myRoot = GetLocalRoot()
+    if not myRoot then return nil, math.huge end
+    local bestPlr, bestDist = nil, maxDist or 24
+    for _, plr in ipairs(Players:GetPlayers()) do
+        if IsSurvivor(plr) and plr.Character then
+            local tr = plr.Character:FindFirstChild("HumanoidRootPart")
+            local th = plr.Character:FindFirstChildOfClass("Humanoid")
+            if tr and th and th.Health > 0 then
+                local d = (tr.Position - myRoot.Position).Magnitude
+                if d < bestDist then
+                    bestDist = d
+                    bestPlr = plr
+                end
+            end
+        end
+    end
+    return bestPlr, bestDist
+end
+
+local function ZH_FireKillerRemote(keywords, ...)
+    local args = table.pack(...)
+    local remotes = ReplicatedStorage:FindFirstChild("Remotes")
+    if not remotes then return false end
+
+    for _, desc in ipairs(remotes:GetDescendants()) do
+        if desc:IsA("RemoteEvent") then
+            local pathLower = desc:GetFullName():lower()
+            local matched = true
+            for _, kw in ipairs(keywords) do
+                if not pathLower:find(kw:lower(), 1, true) then
+                    matched = false
+                    break
+                end
+            end
+            if matched then
+                local ok = pcall(function()
+                    if args.n > 0 then
+                        desc:FireServer(table.unpack(args, 1, args.n))
+                    else
+                        desc:FireServer()
+                    end
+                end)
+                if ok then return true end
+            end
+        end
+    end
+    return false
+end
+
+function VD_TriggerKillerAbility()
+    if os.clock() - ZH_AbilityLastTrigger < 0.25 then return end
+    ZH_AbilityLastTrigger = os.clock()
+
+    ZH_ResetAbilityCooldowns()
+
+    local mode = States.KillerAbility or "None"
+    local target = ZH_GetNearestSurvivor(32)
+    local myRoot = GetLocalRoot()
+
+    if mode == "Abyssal Burst" then
+        ZH_FireKillerRemote({ "abyss" }, target and target.Character)
+        ZH_NotifyAbility("Abyssal Burst triggered")
+    elseif mode == "Hidden Leap" then
+        ZH_FireKillerRemote({ "hidden" }, myRoot and myRoot.CFrame.LookVector)
+        ZH_NotifyAbility("Hidden Leap triggered")
+    elseif mode == "Jeff Frenzy" then
+        ZH_FireKillerRemote({ "jeff" })
+        ZH_NotifyAbility("Jeff Frenzy triggered")
+    elseif mode == "Jason Lake Mist" then
+        local fired = ZH_FireKillerRemote({ "jason", "mist" }) or ZH_FireKillerRemote({ "slasher" })
+        if not fired then ZH_FireKillerRemote({ "pursuit" }) end
+        ZH_NotifyAbility("Jason Lake Mist triggered")
+    elseif mode == "Myers Grab" then
+        local okGrab = ZH_FireKillerRemote({ "stalker", "grab" }, target and target.Character, target)
+            or ZH_FireKillerRemote({ "myers", "grab" }, target and target.Character, target)
+        if myRoot and target and target.Character then
+            local tr = target.Character:FindFirstChild("HumanoidRootPart")
+            if tr then ZH_SpawnFlaskLaser(myRoot.Position, tr.Position) end
+        end
+        ZH_NotifyAbility(okGrab and "Myers Grab fired" or "Stalker.grab not found")
+    elseif mode == "Fake Attack" then
+        ZH_FakeAttackBait()
+        ZH_NotifyAbility("Fake Attack bait triggered")
+    elseif mode == "Custom Masked" then
+        ZH_FireKillerRemote({ "mask" })
+        ZH_NotifyAbility("Custom Masked triggered")
+    else
+        ZH_NotifyAbility("Cooldowns bypassed (Ability: None)")
+    end
+end
+
+local function ZH_InitAbilityBypassHook()
+    if not (hookmetamethod and getnamecallmethod) then return end
+    local g = (getgenv and getgenv()) or _G
+    if g.ZH_AbilityBypassHooked then return end
+
+    local ok = pcall(function()
+        local oldNamecall
+        oldNamecall = hookmetamethod(game, "__namecall", function(self, ...)
+            local method = getnamecallmethod()
+            if method == "FireServer" and States.BypassAbilityCooldown and (not checkcaller or not checkcaller()) then
+                local okName, rName = pcall(function() return self.Name end)
+                if okName and type(rName) == "string" then
+                    local lower = rName:lower()
+                    if lower:find("flask", 1, true) or lower:find("throw", 1, true) then
+                        local myRoot = GetLocalRoot()
+                        local target = ZH_GetNearestSurvivor(65)
+                        if myRoot and target and target.Character then
+                            local tRoot = target.Character:FindFirstChild("HumanoidRootPart")
+                            if tRoot then
+                                ZH_SpawnFlaskLaser(myRoot.Position, tRoot.Position)
+                                local args = table.pack(...)
+                                if args.n >= 2 and typeof(args[2]) == "Vector3" then
+                                    args[1] = (tRoot.Position - args[2]).Unit
+                                elseif args.n >= 1 and typeof(args[1]) == "Vector3" then
+                                    args[1] = tRoot.Position
+                                end
+                                if setnamecallmethod then pcall(setnamecallmethod, method) end
+                                return oldNamecall(self, table.unpack(args, 1, args.n))
+                            end
+                        end
+                    elseif lower:find("cooldown", 1, true) or lower:find("cd", 1, true) then
+                        return nil
+                    end
+                end
+            end
+            return oldNamecall(self, ...)
+        end)
+        g.ZH_AbilityBypassHooked = true
+    end)
+    if not ok then g.ZH_AbilityBypassHooked = false end
+end
+task.spawn(ZH_InitAbilityBypassHook)
 
 -- ============================================================
 -- LIGHTING CACHE, NO FOG, FULLBRIGHT, WEATHER & HOOK COUNTER
@@ -1594,7 +1849,7 @@ local function ScanMapRoots()
     end
 end
 
-ScanMapRoots()
+task.spawn(ScanMapRoots)
 local DescAddedConn = workspace.DescendantAdded:Connect(function(obj)
     RegisterWorldObj(obj)
     if obj:IsA("Folder") and (obj.Name == "Map" or obj.Name == "Map1") then
@@ -2215,10 +2470,10 @@ function GB_CreateButton()
     GenBypass.Button = btn
 end
 
-setupFakeGenBtn()
-setupFakeParryBtn()
-GB_CreateButton()
-GB_UpdateButton()
+pcall(setupFakeGenBtn)
+pcall(setupFakeParryBtn)
+pcall(GB_CreateButton)
+pcall(GB_UpdateButton)
 
 local RespawnConn = LocalPlayer.CharacterAdded:Connect(function()
     VD_LastCharacter = nil
@@ -2228,10 +2483,10 @@ local RespawnConn = LocalPlayer.CharacterAdded:Connect(function()
         getgenv().KYS_FakeGenTrack = nil
     end
     task.wait(0.5)
-    setupFakeGenBtn()
-    setupFakeParryBtn()
-    GB_CreateButton()
-    GB_UpdateButton()
+    pcall(setupFakeGenBtn)
+    pcall(setupFakeParryBtn)
+    pcall(GB_CreateButton)
+    pcall(GB_UpdateButton)
 end)
 
 local HotkeyConn = UserInputService.InputBegan:Connect(function(input, gp)
@@ -2603,6 +2858,7 @@ CloseBtn.MouseButton1Click:Connect(function()
     States.AUTO_Attack = false
     States.HITBOX_Enabled = false
     States.KILLER_InfLunge = false
+    States.BypassAbilityCooldown = false
     VD.BypassGate = false
     VD.SURV_FirstPerson = false
     VD.SURV_FleeKiller = false
@@ -2618,6 +2874,9 @@ CloseBtn.MouseButton1Click:Connect(function()
     RestoreFirstPersonCamera()
     RestoreAllHitboxes()
     VD_UpdateInfiniteLunge()
+    if ZH_FlaskLaserFolder and ZH_FlaskLaserFolder.Parent then
+        pcall(function() ZH_FlaskLaserFolder:Destroy() end)
+    end
     if HitboxCleanupConn then HitboxCleanupConn:Disconnect(); HitboxCleanupConn = nil end
     for kChar in pairs(ParryAttached) do
         ClearParryConnections(kChar)
@@ -3009,7 +3268,7 @@ Create("TextLabel", {
     Size = UDim2.new(1, -24, 0, 18),
     Position = UDim2.fromOffset(14, 38),
     BackgroundTransparency = 1,
-    Text = "ESP V2 + Bypass Gate + Killer Combat (Inf Lunge, Hitbox, Auto Attack).",
+    Text = "ESP V2 + Bypass Gate + Killer Combat & Ability Bypass.",
     TextColor3 = Theme.TextMuted,
     TextSize = 11,
     Font = Enum.Font.Gotham,
@@ -3204,8 +3463,14 @@ AddToggle(CombatSec, "Target Lock", false, function(s) States.TargetLock = s end
 AddToggle(CombatSec, "Beat Killer", false, function(s) States.BeatKiller = s end)
 
 local AbilSec = CreateAccordion(KillerPage, "Abilities & Map Control", false)
+AddToggle(AbilSec, "Bypass Ability Cooldown", false, function(s)
+    States.BypassAbilityCooldown = s
+    if s then ZH_ResetAbilityCooldowns() end
+end)
 AddDropdown(AbilSec, "Killer Ability", {"None", "Abyssal Burst", "Hidden Leap", "Jeff Frenzy", "Jason Lake Mist", "Myers Grab", "Fake Attack", "Custom Masked"}, "None", function(v) States.KillerAbility = v end, false)
-AddButton(AbilSec, "Trigger Ability", "Use", true, function() end)
+AddButton(AbilSec, "Trigger Ability", "Use", true, function()
+    pcall(VD_TriggerKillerAbility)
+end)
 AddToggle(AbilSec, "Auto Hook", false, function(s) States.AutoHook = s end)
 AddToggle(AbilSec, "Destroy Pallets", false, function(s) States.DestroyPallets = s end)
 AddToggle(AbilSec, "Auto Kick Generator", false, function(s) States.AutoKickGen = s end)
