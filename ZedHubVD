@@ -1,373 +1,1846 @@
 --[[
-    ZedHub UI - Myers Grab Bypass & The Cure Poison Throw (Delta Mobile Ready)
+    ZedHub UI - Violence District (Full Fixed + PalletDropEvent Reflex + 5 Modules + Gate/FP/Flee/Beat + Killer Combat + 4 Killer Cooldown Bypass)
+    Theme: Purple Dahlia Transparent (Glass) + Animated Rainbow Border
+    Side Pop-up Dropdown (Click Outside to Close) + Floating Serif "Z" Minimize Button
+    Mobile Delta Ready + ESP V2 + Pallet Fix + Hook Counter + No Fog + Fullbright + Weather Themes + Auto Parry + Swift Vault + Auto Skillcheck + Pallet Reflex Stun + Camera Engine
 ]]
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
+local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
+local VirtualInputManager = game:GetService("VirtualInputManager")
+local Lighting = game:GetService("Lighting")
+local ContentProvider = game:GetService("ContentProvider")
+local Stats = game:GetService("Stats")
 
 local LocalPlayer = Players.LocalPlayer
+local ParentGui = (gethui and gethui()) or game:GetService("CoreGui") or LocalPlayer:WaitForChild("PlayerGui")
+local isMobile = UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled
 
-local function GetParentGui()
-    if gethui then
-        local ok, h = pcall(gethui)
-        if ok and h then return h end
-    end
-    local pg = LocalPlayer:FindFirstChildOfClass("PlayerGui") or LocalPlayer:WaitForChild("PlayerGui", 5)
-    return pg or game:GetService("CoreGui")
+if ParentGui:FindFirstChild("ZedHubUI") then
+    ParentGui.ZedHubUI:Destroy()
+end
+if ParentGui:FindFirstChild("ZedHub_ESP_Cache") then
+    ParentGui.ZedHub_ESP_Cache:Destroy()
 end
 
-local ParentGui = GetParentGui()
-if ParentGui:FindFirstChild("ZedHub_MyersCure") then
-    ParentGui.ZedHub_MyersCure:Destroy()
-end
+local env = (getgenv and getgenv()) or _G
 
-local State = {
-    BypassGrab = true,
-    GrabHotkey = Enum.KeyCode.H,
-    CureAim = true,
-    CureLaser = true,
-    BypassCD = true,
-    ShowGrabBtn = true,
+-- Palet Purple Dahlia
+local Theme = {
+    BgMain      = Color3.fromRGB(24, 12, 34),
+    BgSidebar   = Color3.fromRGB(18, 9, 26),
+    BgCard      = Color3.fromRGB(36, 18, 52),
+    BgInput     = Color3.fromRGB(20, 10, 30),
+    Border      = Color3.fromRGB(98, 52, 138),
+    Accent      = Color3.fromRGB(168, 85, 247),
+    AccentGlow  = Color3.fromRGB(216, 180, 254),
+    BadgePurple = Color3.fromRGB(126, 34, 206),
+    TextWhite   = Color3.fromRGB(255, 255, 255),
+    TextMuted   = Color3.fromRGB(216, 196, 232),
+    ToggleOff   = Color3.fromRGB(52, 30, 70),
+    Success     = Color3.fromRGB(52, 211, 153),
 }
 
-local LaserFolder = workspace:FindFirstChild("ZH_CureLasers")
-if not LaserFolder then
-    LaserFolder = Instance.new("Folder")
-    LaserFolder.Name = "ZH_CureLasers"
-    LaserFolder.Parent = workspace
+local function Create(class, props, parent)
+    local inst = Instance.new(class)
+    for k, v in pairs(props or {}) do
+        inst[k] = v
+    end
+    if parent then inst.Parent = parent end
+    return inst
 end
 
-local function Notify(msg)
-    pcall(function()
-        game:GetService("StarterGui"):SetCore("SendNotification", {
-            Title = "ZedHub",
-            Text = tostring(msg),
-            Duration = 2,
+local function Corner(parent, radius)
+    return Create("UICorner", { CornerRadius = UDim.new(0, radius or 6) }, parent)
+end
+
+local function Stroke(parent, color, thickness, transparency)
+    return Create("UIStroke", {
+        Color = color or Theme.Border,
+        Thickness = thickness or 1,
+        Transparency = transparency or 0,
+        ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+    }, parent)
+end
+
+local RainbowGradients = {}
+local function AddRainbowBorder(parent, thickness)
+    local s = Stroke(parent, Color3.new(1, 1, 1), thickness or 1.8, 0)
+    local g = Create("UIGradient", {
+        Color = ColorSequence.new({
+            ColorSequenceKeypoint.new(0.00, Color3.fromRGB(255, 0, 128)),
+            ColorSequenceKeypoint.new(0.20, Color3.fromRGB(168, 85, 247)),
+            ColorSequenceKeypoint.new(0.40, Color3.fromRGB(56, 189, 248)),
+            ColorSequenceKeypoint.new(0.60, Color3.fromRGB(52, 211, 153)),
+            ColorSequenceKeypoint.new(0.80, Color3.fromRGB(250, 204, 21)),
+            ColorSequenceKeypoint.new(1.00, Color3.fromRGB(255, 0, 128)),
         })
+    }, s)
+    table.insert(RainbowGradients, g)
+    return s
+end
+
+local function MakeDraggable(handle, target)
+    local dragging, dragInput, dragStart, startPos
+    handle.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+            dragging = true
+            dragStart = input.Position
+            startPos = target.Position
+            input.Changed:Connect(function()
+                if input.UserInputState == Enum.UserInputState.End then dragging = false end
+            end)
+        end
+    end)
+    handle.InputChanged:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
+            dragInput = input
+        end
+    end)
+    UserInputService.InputChanged:Connect(function(input)
+        if input == dragInput and dragging then
+            local delta = input.Position - dragStart
+            target.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y)
+        end
     end)
 end
 
-local function GetRoot(char)
+-- ============================================================
+-- VIOLENCE DISTRICT STATES & VD BRIDGE
+-- ============================================================
+local States = {
+    -- Visual & ESP
+    ESP_Survivor = false, ESP_Killer = false, ESP_Spectator = false,
+    ESP_Items = false, ESP_Nametags = false, ESP_Distance = false,
+    ESP_Generator = false, ESP_Hook = false, ESP_Gate = false,
+    ESP_Window = false, ESP_Pallet = false, ESP_Zombie = false,
+    Fullbright = false, NoFog = false, WeatherTheme = "Default",
+    CameraFOV = 70, ThirdPersonKiller = false, ShiftLock = false,
+    InfinityZoom = false, NoCutscene = false, GameInfoPanel = false,
+    HideSurvivorIcon = false, HookCounter = false,
+
+    -- Survivor
+    AutoSkillcheck = false, SkillcheckMode = "Perfect", HideSkillcheckUI = false,
+    SwiftVault = false, SwiftVaultV2 = false, VaultSpeed = 1.5,
+    PalletReflex = false, AutoDodgeSpear = false,
+    AutoParry = false, AutoParryAggressive = false, ParryRange = 8, ParryCooldown = false,
+    FakeParryType = "Enten", FakeParryEnabled = false, FakeGenerator = false,
+    AuraHealSelf = false, AuraHealAll = false, AntiKnock = false,
+    FirstPersonSurvivor = false, BoostGenBypass = false,
+    FakePerks = false, BypassGate = false, BeatSurvivor = false, FleeKiller = false,
+    FleeDistance = 40,
+
+    -- Killer
+    AUTO_Attack = false, AUTO_AttackRange = 12,
+    HITBOX_Enabled = false, HITBOX_Size = 10,
+    KILLER_InfLunge = false,
+    KILLER_BypassCooldown = false,
+    KILLER_InfFrenzy = false,
+    KILLER_InfLakeMist = false,
+    KILLER_InfPursuit = false,
+    KILLER_BypassLeap = false,
+    KILLER_FakeAttack = false,
+    AutoHook = false, DestroyPallets = false,
+    AutoKickGen = false, BlockAllVaults = false, AntiBlind = false,
+    RemovePalletWrong = false, NoSlowdown = false, BeatKiller = false,
+    TargetLock = false, KillerAbility = "None",
+
+    -- Aim
+    Aimbot = false, AimFOV = 120, AimSmooth = 0.2, AimVisCheck = true, AimPrediction = false,
+    Crosshair = false, CrosshairStyle = "Dot",
+    SpearAimbot = false, SilentSpear = false,
+    SilentFlask = false, SilentToF = false, SilentFlashlight = false,
+
+    -- Player & Mapping
+    TeleportTarget = "Generator", RadarGUI = false,
+    AutoCrouch = false, SpeedHack = false, WalkSpeed = 16,
+    JumpHack = false, JumpPower = 50, InfiniteJump = false,
+    AntiFall = false, NoClip = false, Moonwalk = false,
+    Invisible = false, AntiAFK = true,
+    Emote = "None", SpoofStats = false, StreamerMode = false,
+}
+
+local VD = {
+    BypassGate = false,
+    SURV_FirstPerson = false,
+    SURV_FleeKiller = false,
+    SURV_FleeDistance = 40,
+    KILLER_InfLunge = false,
+    KILLER_BypassCooldown = false,
+    KILLER_InfFrenzy = false,
+    KILLER_InfLakeMist = false,
+    KILLER_InfPursuit = false,
+    KILLER_BypassLeap = false,
+    KILLER_FakeAttack = false,
+    BEAT_Killer = false,
+    _KillerTarget = nil,
+    AUTO_Attack = false,
+    AUTO_AttackRange = 12,
+    HITBOX_Enabled = false,
+    HITBOX_Size = 10,
+    _KystBypassGate = 0,
+    _LastFinishPos = nil,
+    _BeatSurvivorDone = false,
+}
+
+local VD_GateOriginal = {}
+
+local GenBypass = {
+    Enabled = false,
+    Cache = {},
+    CacheTimer = 0,
+    Processed = {},
+    HotkeyCode = Enum.KeyCode.G,
+    UI = nil,
+    Button = nil,
+}
+
+local function GetRole(plr)
+    plr = plr or LocalPlayer
+    local tn = plr.Team and plr.Team.Name and plr.Team.Name:lower() or ""
+    if tn:find("killer") then return "Killer" end
+    if tn:find("spect") then return "Spectator" end
+    return "Survivor"
+end
+
+local function IsSurvivor(plr)
+    return plr and plr ~= LocalPlayer and GetRole(plr) == "Survivor"
+end
+
+local function GetLocalRoot()
+    local char = LocalPlayer.Character
     return char and char:FindFirstChild("HumanoidRootPart")
 end
 
-local function GetNearestSurvivor(maxDist)
-    local myRoot = GetRoot(LocalPlayer.Character)
-    if not myRoot then return nil, nil end
+-- ============================================================
+-- KILLER COMBAT: INFINITE LUNGE, HITBOX EXPAND, AUTO ATTACK & BEAT KILLER
+-- ============================================================
+local VD_OriginalLungeBoost = nil
+local VD_LastCharacter = nil
 
-    local bestPlr, bestRoot, bestDist = nil, nil, maxDist or 80
-    for _, plr in ipairs(Players:GetPlayers()) do
-        if plr ~= LocalPlayer and plr.Character then
-            local teamName = plr.Team and plr.Team.Name:lower() or ""
-            if not teamName:find("killer") and not teamName:find("spect") then
-                local tr = GetRoot(plr.Character)
-                local th = plr.Character:FindFirstChildOfClass("Humanoid")
-                if tr and th and th.Health > 0 then
-                    local d = (tr.Position - myRoot.Position).Magnitude
-                    if d < bestDist then
-                        bestDist = d
-                        bestPlr = plr
-                        bestRoot = tr
-                    end
-                end
-            end
-        end
-    end
-    return bestPlr, bestRoot
-end
+function VD_UpdateInfiniteLunge()
+    VD.KILLER_InfLunge = (States.KILLER_InfLunge == true) and (GetRole(LocalPlayer) == "Killer")
 
-local function SpawnLaser(fromPos, toPos)
-    if not State.CureLaser or not fromPos or not toPos then return end
-    pcall(function()
-        local dist = (toPos - fromPos).Magnitude
-        if dist < 0.5 or dist > 260 then return end
-
-        local part = Instance.new("Part")
-        part.Anchored = true
-        part.CanCollide = false
-        part.Material = Enum.Material.Neon
-        part.Color = Color3.fromRGB(168, 85, 247)
-        part.Transparency = 0.25
-        part.Size = Vector3.new(0.22, 0.22, dist)
-        part.CFrame = CFrame.lookAt(fromPos, toPos) * CFrame.new(0, 0, -dist * 0.5)
-        part.Parent = LaserFolder
-
-        task.delay(0.45, function()
-            pcall(function() part:Destroy() end)
-        end)
-    end)
-end
-
-local function ResetCooldowns()
-    if not State.BypassCD then return end
-    pcall(function()
-        local remotes = ReplicatedStorage:FindFirstChild("Remotes")
-        if remotes then
-            for _, d in ipairs(remotes:GetDescendants()) do
-                if d:IsA("NumberValue") or d:IsA("IntValue") then
-                    local n = d.Name:lower()
-                    if n:find("cd") or n:find("cooldown") or n:find("timer") then
-                        d.Value = 0
-                    end
-                elseif d:IsA("BoolValue") then
-                    local n = d.Name:lower()
-                    if n:find("cooldown") or n:find("debounce") then
-                        d.Value = false
-                    end
-                end
-            end
-        end
-        local char = LocalPlayer.Character
-        if char then
-            for _, attr in ipairs({ "Cooldown", "AbilityCooldown", "StalkerCD", "CureCD", "Debounce" }) do
-                if char:GetAttribute(attr) ~= nil then
-                    char:SetAttribute(attr, 0)
-                end
-            end
-        end
-    end)
-end
-
-local function FireMyersGrab()
-    ResetCooldowns()
-    local targetPlr, targetRoot = GetNearestSurvivor(28)
-    local myRoot = GetRoot(LocalPlayer.Character)
-    local fired = false
-
-    pcall(function()
-        local remotes = ReplicatedStorage:FindFirstChild("Remotes")
-        local stalker = remotes and remotes:FindFirstChild("Killers") and remotes.Killers:FindFirstChild("Stalker")
-        local grab = stalker and stalker:FindFirstChild("grab")
-        if grab and grab:IsA("RemoteEvent") then
-            grab:FireServer(targetPlr and targetPlr.Character, targetPlr)
-            fired = true
-        end
-    end)
-
-    if myRoot and targetRoot then
-        SpawnLaser(myRoot.Position, targetRoot.Position)
-    end
-    Notify(fired and ("Myers Grab -> " .. (targetPlr and targetPlr.Name or "auto")) or "Stalker.grab belum ditemukan")
-end
-
-local function TriggerCureThrow()
-    ResetCooldowns()
-    local myRoot = GetRoot(LocalPlayer.Character)
-    local targetPlr, targetRoot = GetNearestSurvivor(95)
-    if not myRoot or not targetRoot then
-        Notify("Target survivor tidak ditemukan")
+    local char = LocalPlayer and LocalPlayer.Character
+    if not char then
+        VD_OriginalLungeBoost = nil
+        VD_LastCharacter = nil
         return
     end
 
-    local aimPos = targetRoot.Position + Vector3.new(0, 1.2, 0)
-    local dir = (aimPos - myRoot.Position).Unit
-    SpawnLaser(myRoot.Position, aimPos)
+    if char ~= VD_LastCharacter then
+        VD_LastCharacter = char
+        VD_OriginalLungeBoost = nil
+    end
 
-    local fired = false
+    local currentBoost = char:GetAttribute("lungeboost")
+
+    if VD.KILLER_InfLunge then
+        if currentBoost ~= 999999 then
+            if VD_OriginalLungeBoost == nil then
+                VD_OriginalLungeBoost = currentBoost or 1
+            end
+            pcall(function()
+                char:SetAttribute("lungeboost", 999999)
+            end)
+        end
+    else
+        if VD_OriginalLungeBoost ~= nil then
+            pcall(function()
+                char:SetAttribute("lungeboost", VD_OriginalLungeBoost)
+            end)
+            VD_OriginalLungeBoost = nil
+        end
+    end
+end
+
+local OriginalHitboxData = {}
+local HitboxCleanupConn = nil
+
+local function EnsureHitboxCleanup()
+    if HitboxCleanupConn then return end
+    HitboxCleanupConn = Players.PlayerRemoving:Connect(function(plr)
+        OriginalHitboxData[plr] = nil
+    end)
+end
+
+local function RestoreHitboxPart(root, saved)
+    if not root or not root.Parent or not saved then return end
     pcall(function()
-        local remotes = ReplicatedStorage:FindFirstChild("Remotes")
-        if not remotes then return end
-        for _, desc in ipairs(remotes:GetDescendants()) do
-            if desc:IsA("RemoteEvent") then
-                local n = desc.Name:lower()
-                if n:find("cure", 1, true) or n:find("flask", 1, true) or n:find("poison", 1, true) or n:find("throw", 1, true) then
-                    desc:FireServer(dir, aimPos, targetPlr and targetPlr.Character)
-                    fired = true
+        root.Size = saved.Size
+        root.Transparency = saved.Transparency
+        root.CanCollide = saved.CanCollide
+    end)
+end
+
+local function RestoreAllHitboxes()
+    for player, saved in pairs(OriginalHitboxData) do
+        local char = player and player.Character
+        local root = char and char:FindFirstChild("HumanoidRootPart")
+        RestoreHitboxPart(root, saved)
+    end
+    table.clear(OriginalHitboxData)
+end
+
+local function KYS_UpdateHitboxes()
+    EnsureHitboxCleanup()
+    VD.HITBOX_Enabled = States.HITBOX_Enabled == true
+    VD.HITBOX_Size = tonumber(States.HITBOX_Size) or 10
+
+    if GetRole(LocalPlayer) ~= "Killer" or not VD.HITBOX_Enabled then
+        RestoreAllHitboxes()
+        return
+    end
+
+    local size = math.clamp(VD.HITBOX_Size, 2, 50)
+    local targetSize = Vector3.new(size, size, size)
+
+    for _, player in ipairs(Players:GetPlayers()) do
+        if player ~= LocalPlayer and IsSurvivor(player) then
+            local char = player.Character
+            local root = char and char:FindFirstChild("HumanoidRootPart")
+            local hum = char and char:FindFirstChildOfClass("Humanoid")
+
+            if root and hum and hum.Health > 0 then
+                local saved = OriginalHitboxData[player]
+                if not saved or saved.Character ~= char then
+                    saved = {
+                        Character = char,
+                        Size = root.Size,
+                        Transparency = root.Transparency,
+                        CanCollide = root.CanCollide,
+                    }
+                    OriginalHitboxData[player] = saved
+                end
+
+                pcall(function()
+                    root.Size = targetSize
+                    root.CanCollide = false
+                    root.Transparency = 0.7
+                end)
+            elseif root and OriginalHitboxData[player] then
+                RestoreHitboxPart(root, OriginalHitboxData[player])
+                OriginalHitboxData[player] = nil
+            end
+        elseif OriginalHitboxData[player] then
+            local char = player and player.Character
+            local root = char and char:FindFirstChild("HumanoidRootPart")
+            RestoreHitboxPart(root, OriginalHitboxData[player])
+            OriginalHitboxData[player] = nil
+        end
+    end
+end
+
+local CachedBasicAttack = nil
+local function GetBasicAttackRemote()
+    if CachedBasicAttack and CachedBasicAttack.Parent then
+        return CachedBasicAttack
+    end
+    local r = ReplicatedStorage:FindFirstChild("Remotes")
+    local a = r and r:FindFirstChild("Attacks")
+    local ba = a and a:FindFirstChild("BasicAttack")
+    CachedBasicAttack = ba
+    return ba
+end
+
+local KYS_AutoAttack
+local LastAutoAttackClock = 0
+
+do
+    KYS_AutoAttack = function()
+        VD.AUTO_Attack = States.AUTO_Attack == true
+        VD.AUTO_AttackRange = tonumber(States.AUTO_AttackRange) or 12
+        if not VD.AUTO_Attack or GetRole(LocalPlayer) ~= "Killer" then return end
+
+        local now = os.clock()
+        if now - LastAutoAttackClock < 0.35 then return end
+
+        local root = GetLocalRoot()
+        if not root then return end
+
+        local basicAttack = GetBasicAttackRemote()
+        if not basicAttack or not basicAttack:IsA("RemoteEvent") then return end
+
+        for _, player in ipairs(Players:GetPlayers()) do
+            if IsSurvivor(player) and player.Character then
+                local tRoot = player.Character:FindFirstChild("HumanoidRootPart")
+                local tHum = player.Character:FindFirstChildOfClass("Humanoid")
+
+                if tRoot and tHum and tHum.MaxHealth > 0 then
+                    local pct = tHum.Health / tHum.MaxHealth
+                    if pct > 0.25 and (tRoot.Position - root.Position).Magnitude <= VD.AUTO_AttackRange then
+                        LastAutoAttackClock = now
+                        pcall(function()
+                            basicAttack:FireServer(false)
+                        end)
+                        break
+                    end
+                end
+            end
+        end
+    end
+end
+
+local LastBeatNoclip = 0
+
+local function IsValidKillerTarget(player)
+    if not player or player == LocalPlayer or not IsSurvivor(player) then
+        return false, nil, nil
+    end
+    local char = player.Character
+    if not char then return false, nil, nil end
+    local tr = char:FindFirstChild("HumanoidRootPart")
+    local th = char:FindFirstChildOfClass("Humanoid")
+    if not tr or not th or th.MaxHealth <= 0 then
+        return false, nil, nil
+    end
+    if (th.Health / th.MaxHealth) <= 0.25 then
+        return false, nil, nil
+    end
+    return true, tr, th
+end
+
+local function KYS_BeatGameKiller()
+    VD.BEAT_Killer = States.BeatKiller == true
+    if not VD.BEAT_Killer or GetRole(LocalPlayer) ~= "Killer" then
+        VD._KillerTarget = nil
+        return
+    end
+
+    local char = LocalPlayer.Character
+    local root = char and char:FindFirstChild("HumanoidRootPart")
+    if not root then return end
+
+    local target = VD._KillerTarget
+    local valid, tr = IsValidKillerTarget(target)
+
+    if not valid then
+        VD._KillerTarget = nil
+        local closest, closestDist, closestRoot = nil, math.huge, nil
+        for _, player in ipairs(Players:GetPlayers()) do
+            local ok, pr = IsValidKillerTarget(player)
+            if ok and pr then
+                local dist = (pr.Position - root.Position).Magnitude
+                if dist < closestDist then
+                    closestDist = dist
+                    closest = player
+                    closestRoot = pr
+                end
+            end
+        end
+        VD._KillerTarget = closest
+        target = closest
+        tr = closestRoot
+    end
+
+    if not target or not tr then return end
+
+    local now = os.clock()
+    if now - LastBeatNoclip >= 0.25 then
+        LastBeatNoclip = now
+        for _, part in ipairs(char:GetDescendants()) do
+            if part:IsA("BasePart") then
+                pcall(function() part.CanCollide = false end)
+            end
+        end
+    end
+
+    local dir = root.Position - tr.Position
+    if dir.Magnitude < 1e-4 then
+        dir = Vector3.new(1, 0, 0)
+    else
+        dir = dir.Unit
+    end
+
+    root.CFrame = CFrame.new(tr.Position + dir * 3 + Vector3.new(0, 1, 0), tr.Position)
+
+    local ba = GetBasicAttackRemote()
+    if ba and ba:IsA("RemoteEvent") then
+        pcall(function() ba:FireServer(false) end)
+    end
+end
+
+-- ============================================================
+-- 4 KILLER COOLDOWN BYPASSES (Abyss, Jeff, Slasher/Jason, Hidden) + Fake Attack
+-- ============================================================
+env.KYS_AbyssCooldownBypassConnection = env.KYS_AbyssCooldownBypassConnection or nil
+env.KYS_CorruptHandlerFunc = env.KYS_CorruptHandlerFunc or nil
+
+local function KYS_StartAbyssCooldownBypass()
+    if not (getgc and islclosure and debug and debug.getconstants and debug.getupvalues and debug.setupvalue) then
+        return
+    end
+
+    if not env.KYS_CorruptHandlerFunc then
+        pcall(function()
+            for _, v in pairs(getgc(true)) do
+                if type(v) == "function" and islclosure(v) then
+                    local okC, constants = pcall(debug.getconstants, v)
+                    if okC and type(constants) == "table" and table.find(constants, "corrupt") and table.find(constants, "Immobile") then
+                        env.KYS_CorruptHandlerFunc = v
+                        break
+                    end
+                end
+            end
+        end)
+    end
+
+    if not env.KYS_CorruptHandlerFunc then return end
+
+    if env.KYS_AbyssCooldownBypassConnection then
+        env.KYS_AbyssCooldownBypassConnection:Disconnect()
+        env.KYS_AbyssCooldownBypassConnection = nil
+    end
+
+    env.KYS_AbyssCooldownBypassConnection = RunService.Heartbeat:Connect(function()
+        if not VD.KILLER_BypassCooldown then return end
+        local fn = env.KYS_CorruptHandlerFunc
+        if fn then
+            pcall(function()
+                for idx, val in pairs(debug.getupvalues(fn)) do
+                    if type(val) == "boolean" and val == false then
+                        debug.setupvalue(fn, idx, true)
+                    end
+                end
+            end)
+        end
+    end)
+end
+
+local function KYS_StopAbyssCooldownBypass()
+    if env.KYS_AbyssCooldownBypassConnection then
+        env.KYS_AbyssCooldownBypassConnection:Disconnect()
+        env.KYS_AbyssCooldownBypassConnection = nil
+    end
+end
+
+env.KYS_JeffCooldownBypassThread = env.KYS_JeffCooldownBypassThread or nil
+
+local function KYS_StartJeffCooldownBypass()
+    if env.KYS_JeffCooldownBypassThread then return end
+    env.KYS_JeffCooldownBypassThread = task.spawn(function()
+        while task.wait() do
+            if not VD.KILLER_InfFrenzy then break end
+            pcall(function()
+                local char = LocalPlayer.Character
+                if char and char:GetAttribute("Frenzy") ~= true then
+                    char:SetAttribute("Frenzy", true)
+                end
+            end)
+        end
+        env.KYS_JeffCooldownBypassThread = nil
+    end)
+end
+
+local function KYS_StopJeffCooldownBypass()
+    pcall(function()
+        local char = LocalPlayer.Character
+        if char and char:GetAttribute("Frenzy") == true then
+            char:SetAttribute("Frenzy", false)
+            local killer = ReplicatedStorage:FindFirstChild("Remotes")
+                and ReplicatedStorage.Remotes:FindFirstChild("Killers")
+                and ReplicatedStorage.Remotes.Killers:FindFirstChild("Killer")
+            local deact = killer and killer:FindFirstChild("Deactivatefromclient")
+            if deact and deact:IsA("RemoteEvent") then
+                deact:FireServer()
+            end
+        end
+    end)
+end
+
+env.KYS_SlasherCooldownBypassThread = env.KYS_SlasherCooldownBypassThread or nil
+
+local function KYS_StartSlasherCooldownBypass()
+    if env.KYS_SlasherCooldownBypassThread then return end
+    if not (getgc and islclosure and debug and debug.getconstants and debug.setupvalue) then return end
+
+    pcall(function()
+        if debug.getmetatable then
+            local b = true
+            local mt = debug.getmetatable(b)
+            if type(mt) == "table" then
+                if setreadonly then setreadonly(mt, false) end
+                mt.__div = mt.__div or function() return 0 end
+                mt.__mul = mt.__mul or function() return 0 end
+                mt.__add = mt.__add or function() return 0 end
+                mt.__sub = mt.__sub or function() return 0 end
+                if setreadonly then setreadonly(mt, true) end
+            end
+        end
+    end)
+
+    env.KYS_SlasherCooldownBypassThread = task.spawn(function()
+        local toggleFunc, pursuitHandler = nil, nil
+
+        local function scanGCForSlasher()
+            pcall(function()
+                for _, v in pairs(getgc(true)) do
+                    if type(v) == "function" and islclosure(v) then
+                        local okC, consts = pcall(debug.getconstants, v)
+                        if okC and type(consts) == "table" then
+                            local hasOffset, hasLinear, hasAction, hasTweenInfo = false, false, false, false
+                            local hasPursuit, hasWalkSpeed = false, false
+                            for _, c in pairs(consts) do
+                                if c == "Offset" then hasOffset = true end
+                                if c == "Linear" then hasLinear = true end
+                                if c == "action" then hasAction = true end
+                                if c == "TweenInfo" then hasTweenInfo = true end
+                                if c == "Pursuit" then hasPursuit = true end
+                                if c == "WalkSpeed" then hasWalkSpeed = true end
+                            end
+                            if hasOffset and hasLinear and hasAction and hasTweenInfo and not hasPursuit then
+                                toggleFunc = v
+                            end
+                            if hasPursuit and hasTweenInfo and hasAction and hasWalkSpeed then
+                                pursuitHandler = v
+                            end
+                        end
+                    end
+                    if toggleFunc and pursuitHandler then break end
+                end
+            end)
+        end
+
+        scanGCForSlasher()
+        local lastScan = os.clock()
+
+        while task.wait(0.1) do
+            if not VD.KILLER_InfLakeMist and not VD.KILLER_InfPursuit then
+                break
+            end
+            if not (toggleFunc and pursuitHandler) and os.clock() - lastScan >= 2 then
+                scanGCForSlasher()
+                lastScan = os.clock()
+            end
+            if toggleFunc and VD.KILLER_InfLakeMist then
+                pcall(function()
+                    debug.setupvalue(toggleFunc, 6, false)
+                    debug.setupvalue(toggleFunc, 10, false)
+                end)
+            end
+            if pursuitHandler and VD.KILLER_InfPursuit then
+                pcall(function()
+                    debug.setupvalue(pursuitHandler, 5, false)
+                    debug.setupvalue(pursuitHandler, 6, false)
+                end)
+            end
+        end
+
+        env.KYS_SlasherCooldownBypassThread = nil
+    end)
+end
+
+local function KYS_StopSlasherCooldownBypass()
+    pcall(function()
+        local jason = ReplicatedStorage:FindFirstChild("Remotes")
+            and ReplicatedStorage.Remotes:FindFirstChild("Killers")
+            and ReplicatedStorage.Remotes.Killers:FindFirstChild("Jason")
+        if jason then
+            if not VD.KILLER_InfLakeMist then
+                local lm = jason:FindFirstChild("LakeMist")
+                if lm and lm:IsA("RemoteEvent") then lm:FireServer(false) end
+            end
+            if not VD.KILLER_InfPursuit then
+                local ps = jason:FindFirstChild("Pursuit")
+                if ps and ps:IsA("RemoteEvent") then ps:FireServer(false) end
+            end
+        end
+    end)
+end
+
+env.KYS_HiddenLeapBypassThread = env.KYS_HiddenLeapBypassThread or nil
+
+local function KYS_StartHiddenCooldownBypass()
+    if env.KYS_HiddenLeapBypassThread then return end
+    if not (getgc and islclosure and debug and debug.getinfo and debug.getupvalues and debug.setupvalue) then return end
+
+    env.KYS_HiddenLeapBypassThread = task.spawn(function()
+        local leapFunction, m2Function = nil, nil
+
+        local function scanGC()
+            pcall(function()
+                for _, v in pairs(getgc(true)) do
+                    if type(v) == "function" and islclosure(v) then
+                        local okI, info = pcall(debug.getinfo, v)
+                        if okI and info then
+                            if info.name == "tryActivate" then
+                                leapFunction = v
+                            elseif info.name == "playM2Animation" then
+                                m2Function = v
+                            end
+                        end
+                    end
+                    if leapFunction and m2Function then break end
+                end
+            end)
+        end
+
+        scanGC()
+        local lastScan = os.clock()
+
+        while task.wait(0.1) do
+            if not VD.KILLER_BypassLeap then break end
+            if not (leapFunction and m2Function) and os.clock() - lastScan >= 2 then
+                lastScan = os.clock()
+                scanGC()
+            end
+            if leapFunction then
+                pcall(function()
+                    for i, val in pairs(debug.getupvalues(leapFunction)) do
+                        if type(val) == "boolean" and val == true then
+                            debug.setupvalue(leapFunction, i, false)
+                        end
+                    end
+                end)
+            end
+            if m2Function then
+                pcall(function()
+                    for i, val in pairs(debug.getupvalues(m2Function)) do
+                        if type(val) == "boolean" and val == true then
+                            debug.setupvalue(m2Function, i, false)
+                        end
+                    end
+                end)
+            end
+        end
+
+        env.KYS_HiddenLeapBypassThread = nil
+    end)
+end
+
+local function KYS_StopHiddenCooldownBypass()
+    env.KYS_HiddenLeapBypassThread = nil
+end
+
+env.KYS_FakeAttackThread = env.KYS_FakeAttackThread or nil
+
+local function KYS_ToggleFakeAttack(enabled)
+    VD.KILLER_FakeAttack = enabled == true
+    if not enabled then
+        if env.KYS_FakeAttackThread then
+            pcall(function() task.cancel(env.KYS_FakeAttackThread) end)
+            env.KYS_FakeAttackThread = nil
+        end
+        return
+    end
+    if env.KYS_FakeAttackThread then return end
+
+    env.KYS_FakeAttackThread = task.spawn(function()
+        while VD.KILLER_FakeAttack do
+            local char = LocalPlayer.Character
+            local hum = char and char:FindFirstChildOfClass("Humanoid")
+            local animator = hum and hum:FindFirstChildOfClass("Animator")
+            local myRoot = char and char:FindFirstChild("HumanoidRootPart")
+            if animator and myRoot then
+                local near = false
+                for _, p in ipairs(Players:GetPlayers()) do
+                    if IsSurvivor(p) and p.Character then
+                        local r = p.Character:FindFirstChild("HumanoidRootPart")
+                        if r and (myRoot.Position - r.Position).Magnitude <= 15 then
+                            near = true
+                            break
+                        end
+                    end
+                end
+                if near then
+                    pcall(function()
+                        local bait = Instance.new("Animation")
+                        bait.AnimationId = "rbxassetid://117042998468241"
+                        local track = animator:LoadAnimation(bait)
+                        track:Play()
+                        track:AdjustWeight(0)
+                        task.wait(0.05)
+                        track:Stop()
+                    end)
+                end
+            end
+            task.wait(0.3)
+        end
+        env.KYS_FakeAttackThread = nil
+    end)
+end
+
+local function SyncKillerCooldownBypasses()
+    VD.KILLER_BypassCooldown = States.KILLER_BypassCooldown == true
+    VD.KILLER_InfFrenzy = States.KILLER_InfFrenzy == true
+    VD.KILLER_InfLakeMist = States.KILLER_InfLakeMist == true
+    VD.KILLER_InfPursuit = States.KILLER_InfPursuit == true
+    VD.KILLER_BypassLeap = States.KILLER_BypassLeap == true
+
+    if VD.KILLER_BypassCooldown then KYS_StartAbyssCooldownBypass() else KYS_StopAbyssCooldownBypass() end
+    if VD.KILLER_InfFrenzy then KYS_StartJeffCooldownBypass() else KYS_StopJeffCooldownBypass() end
+    if VD.KILLER_InfLakeMist or VD.KILLER_InfPursuit then KYS_StartSlasherCooldownBypass() else KYS_StopSlasherCooldownBypass() end
+    if VD.KILLER_BypassLeap then KYS_StartHiddenCooldownBypass() else KYS_StopHiddenCooldownBypass() end
+end
+
+-- ============================================================
+-- BYPASS GATE, FIRST PERSON SURVIVOR, FLEE KILLER & BEAT SURVIVOR
+-- ============================================================
+local function VD_SetPartState(part, props)
+    if not part or not part:IsA("BasePart") then return end
+    if not VD_GateOriginal[part] then
+        VD_GateOriginal[part] = {
+            Transparency = part.Transparency,
+            CanCollide = part.CanCollide,
+        }
+    end
+    pcall(function()
+        for k, v in pairs(props) do
+            part[k] = v
+        end
+    end)
+end
+
+local function VD_RestoreGateParts()
+    for part, orig in pairs(VD_GateOriginal) do
+        if part and part.Parent then
+            pcall(function()
+                part.Transparency = orig.Transparency
+                part.CanCollide = orig.CanCollide
+            end)
+        end
+    end
+    table.clear(VD_GateOriginal)
+end
+
+function VD_UpdateBypassGate()
+    VD.BypassGate = States.BypassGate == true
+    if not VD.BypassGate then
+        if next(VD_GateOriginal) then VD_RestoreGateParts() end
+        return
+    end
+
+    local now = os.clock()
+    if VD._KystBypassGate and now < VD._KystBypassGate then return end
+    VD._KystBypassGate = now + 1
+
+    for _, gate in ipairs(workspace:GetDescendants()) do
+        if gate:IsA("Model") and gate.Name == "Gate" then
+            VD_SetPartState(gate:FindFirstChild("LeftGate"), { Transparency = 1, CanCollide = false })
+            VD_SetPartState(gate:FindFirstChild("RightGate"), { Transparency = 1, CanCollide = false })
+            VD_SetPartState(gate:FindFirstChild("LeftGate-end"), { Transparency = 0, CanCollide = true })
+            VD_SetPartState(gate:FindFirstChild("RightGate-end"), { Transparency = 0, CanCollide = true })
+            VD_SetPartState(gate:FindFirstChild("Box"), { CanCollide = false })
+        end
+    end
+end
+
+env.KYS_fpWasSet = false
+env.KYS_fpOriginal = nil
+
+function RestoreFirstPersonCamera()
+    if not env.KYS_fpWasSet then return end
+    env.KYS_fpWasSet = false
+
+    pcall(function()
+        if env.KYS_fpOriginal then
+            LocalPlayer.CameraMode = env.KYS_fpOriginal.CameraMode or Enum.CameraMode.Classic
+            LocalPlayer.CameraMaxZoomDistance = env.KYS_fpOriginal.CameraMaxZoomDistance or 128
+            LocalPlayer.CameraMinZoomDistance = env.KYS_fpOriginal.CameraMinZoomDistance or 0.5
+        else
+            LocalPlayer.CameraMode = Enum.CameraMode.Classic
+            LocalPlayer.CameraMaxZoomDistance = 128
+        end
+    end)
+
+    local char = LocalPlayer.Character
+    if char then
+        local head = char:FindFirstChild("Head")
+        if head then head.LocalTransparencyModifier = 0 end
+        for _, obj in ipairs(char:GetChildren()) do
+            if obj:IsA("Accessory") then
+                local handle = obj:FindFirstChild("Handle")
+                if handle then handle.LocalTransparencyModifier = 0 end
+            end
+        end
+    end
+
+    env.KYS_fpOriginal = nil
+end
+
+local FirstPersonConn = RunService.RenderStepped:Connect(function()
+    VD.SURV_FirstPerson = States.FirstPersonSurvivor == true
+    pcall(function()
+        if VD.SURV_FirstPerson then
+            local isSurvivor = LocalPlayer.Team and LocalPlayer.Team.Name == "Survivors"
+            if isSurvivor then
+                if not env.KYS_fpWasSet then
+                    env.KYS_fpOriginal = {
+                        CameraMode = LocalPlayer.CameraMode,
+                        CameraMaxZoomDistance = LocalPlayer.CameraMaxZoomDistance,
+                        CameraMinZoomDistance = LocalPlayer.CameraMinZoomDistance,
+                    }
+                end
+
+                if LocalPlayer.CameraMode ~= Enum.CameraMode.LockFirstPerson then
+                    LocalPlayer.CameraMode = Enum.CameraMode.LockFirstPerson
+                end
+                if LocalPlayer.CameraMaxZoomDistance ~= 0 then
+                    LocalPlayer.CameraMaxZoomDistance = 0
+                end
+
+                local char = LocalPlayer.Character
+                if char then
+                    local head = char:FindFirstChild("Head")
+                    if head then head.LocalTransparencyModifier = 1 end
+                    for _, obj in ipairs(char:GetChildren()) do
+                        if obj:IsA("Accessory") then
+                            local handle = obj:FindFirstChild("Handle")
+                            if handle then handle.LocalTransparencyModifier = 1 end
+                        end
+                    end
+                end
+
+                env.KYS_fpWasSet = true
+            elseif env.KYS_fpWasSet then
+                RestoreFirstPersonCamera()
+            end
+        elseif env.KYS_fpWasSet then
+            RestoreFirstPersonCamera()
+        end
+    end)
+end)
+
+local function VD_RunFleeKiller()
+    VD.SURV_FleeKiller = States.FleeKiller == true
+    VD.SURV_FleeDistance = tonumber(States.FleeDistance) or 40
+    if not VD.SURV_FleeKiller then return end
+    if GetRole(LocalPlayer) == "Killer" then return end
+
+    local char = LocalPlayer.Character
+    local root = char and char:FindFirstChild("HumanoidRootPart")
+    if not root then return end
+
+    pcall(function()
+        for _, player in ipairs(Players:GetPlayers()) do
+            if player ~= LocalPlayer and GetRole(player) == "Killer" then
+                local killerRoot = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
+                if killerRoot and (killerRoot.Position - root.Position).Magnitude <= VD.SURV_FleeDistance then
+                    local direction = (root.Position - killerRoot.Position).Unit
+                    root.CFrame = CFrame.new(
+                        root.Position + direction * (VD.SURV_FleeDistance + 15),
+                        root.Position + direction * 100
+                    )
                     break
                 end
             end
         end
     end)
-    Notify(fired and ("Cure Throw -> " .. targetPlr.Name) or "Laser preview aktif (remote Cure belum cocok)")
 end
 
--- Hook __namecall aman (tanpa crash di Delta)
-local env = (getgenv and getgenv()) or _G
-if hookmetamethod and getnamecallmethod and not env.ZH_MyersCureHooked then
-    pcall(function()
-        local old
-        old = hookmetamethod(game, "__namecall", function(self, ...)
-            local method = getnamecallmethod()
-            if method == "FireServer" and (not checkcaller or not checkcaller()) then
-                local okName, name = pcall(function() return self.Name end)
-                if okName and type(name) == "string" then
-                    local lower = name:lower()
-                    if State.BypassCD and (lower:find("cooldown", 1, true) or lower:find("cd", 1, true)) then
-                        return nil
-                    end
-                    if State.CureAim and (lower:find("cure", 1, true) or lower:find("flask", 1, true) or lower:find("poison", 1, true) or lower:find("throw", 1, true)) then
-                        local myRoot = GetRoot(LocalPlayer.Character)
-                        local _, targetRoot = GetNearestSurvivor(95)
-                        if myRoot and targetRoot then
-                            local aimPos = targetRoot.Position + Vector3.new(0, 1.2, 0)
-                            SpawnLaser(myRoot.Position, aimPos)
-                            local args = table.pack(...)
-                            if args.n >= 2 and typeof(args[2]) == "Vector3" then
-                                args[1] = (aimPos - args[2]).Unit
-                            elseif args.n >= 1 and typeof(args[1]) == "Vector3" then
-                                args[1] = aimPos
-                            end
-                            if setnamecallmethod then pcall(setnamecallmethod, method) end
-                            return old(self, table.unpack(args, 1, args.n))
-                        end
-                    end
+local function FindExitTarget()
+    local char = LocalPlayer.Character
+    local root = char and char:FindFirstChild("HumanoidRootPart")
+    local refPos = root and root.Position or Vector3.zero
+    local bestPart, bestDist = nil, math.huge
+
+    for _, desc in ipairs(workspace:GetDescendants()) do
+        if desc:IsA("BasePart") then
+            local n = desc.Name:lower()
+            if n:find("exit") or n:find("escape") or n:find("finish") or desc.Name == "Box" then
+                local d = (desc.Position - refPos).Magnitude
+                if d < bestDist then
+                    bestDist = d
+                    bestPart = desc
                 end
             end
-            return old(self, ...)
+        end
+    end
+    return bestPart, bestPart and bestPart.Position or nil
+end
+
+function VD_RunBeatSurvivor()
+    local finishPart, exitPos = FindExitTarget()
+    if not exitPos then return end
+    if VD._BeatSurvivorDone then return end
+
+    VD._BeatSurvivorDone = true
+    VD._LastFinishPos = exitPos
+
+    task.spawn(function()
+        task.delay(4, function()
+            VD._BeatSurvivorDone = false
         end)
-        env.ZH_MyersCureHooked = true
-    end)
-end
 
--- UI Utama (Purple Dahlia + Rainbow Border)
-local ScreenGui = Instance.new("ScreenGui")
-ScreenGui.Name = "ZedHub_MyersCure"
-ScreenGui.ResetOnSpawn = false
-ScreenGui.DisplayOrder = 9999
-ScreenGui.IgnoreGuiInset = true
-ScreenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
-ScreenGui.Parent = ParentGui
+        for i = 1, 10 do
+            local char = LocalPlayer.Character
+            local root = char and char:FindFirstChild("HumanoidRootPart")
+            if not root or not root.Parent then break end
 
-local vp = (workspace.CurrentCamera and workspace.CurrentCamera.ViewportSize) or Vector2.new(800, 450)
-local Main = Instance.new("Frame")
-Main.Size = UDim2.fromOffset(math.clamp(vp.X - 40, 260, 320), math.clamp(vp.Y - 40, 175, 210))
-Main.Position = UDim2.fromScale(0.5, 0.5)
-Main.AnchorPoint = Vector2.new(0.5, 0.5)
-Main.BackgroundColor3 = Color3.fromRGB(24, 12, 34)
-Main.BackgroundTransparency = 0.16
-Main.Parent = ScreenGui
-Instance.new("UICorner", Main).CornerRadius = UDim.new(0, 12)
-
-local stroke = Instance.new("UIStroke", Main)
-stroke.Thickness = 2
-stroke.Color = Color3.new(1, 1, 1)
-local grad = Instance.new("UIGradient", stroke)
-grad.Color = ColorSequence.new({
-    ColorSequenceKeypoint.new(0.0, Color3.fromRGB(255, 0, 128)),
-    ColorSequenceKeypoint.new(0.5, Color3.fromRGB(168, 85, 247)),
-    ColorSequenceKeypoint.new(1.0, Color3.fromRGB(56, 189, 248)),
-})
-
-local Top = Instance.new("Frame", Main)
-Top.Size = UDim2.new(1, 0, 0, 36)
-Top.BackgroundColor3 = Color3.fromRGB(18, 9, 26)
-Top.BackgroundTransparency = 0.2
-Instance.new("UICorner", Top).CornerRadius = UDim.new(0, 12)
-
-local Title = Instance.new("TextLabel", Top)
-Title.Size = UDim2.new(1, -70, 1, 0)
-Title.Position = UDim2.fromOffset(12, 0)
-Title.BackgroundTransparency = 1
-Title.Text = "ZedHub • Myers & Cure"
-Title.TextColor3 = Color3.new(1, 1, 1)
-Title.TextSize = 13
-Title.Font = Enum.Font.GothamBold
-Title.TextXAlignment = Enum.TextXAlignment.Left
-
-local MiniBtn = Instance.new("TextButton", ScreenGui)
-MiniBtn.Size = UDim2.fromOffset(52, 52)
-MiniBtn.Position = UDim2.new(0, 18, 0.35, 0)
-MiniBtn.BackgroundColor3 = Color3.fromRGB(26, 10, 40)
-MiniBtn.Text = "Z"
-MiniBtn.TextColor3 = Color3.fromRGB(216, 140, 255)
-MiniBtn.TextSize = 24
-MiniBtn.Font = Enum.Font.SourceSerif
-MiniBtn.Visible = false
-MiniBtn.ZIndex = 200
-Instance.new("UICorner", MiniBtn).CornerRadius = UDim.new(1, 0)
-
-local HideBtn = Instance.new("TextButton", Top)
-HideBtn.Size = UDim2.fromOffset(28, 28)
-HideBtn.Position = UDim2.new(1, -34, 0.5, -14)
-HideBtn.BackgroundColor3 = Color3.fromRGB(126, 34, 206)
-HideBtn.Text = "–"
-HideBtn.TextColor3 = Color3.new(1, 1, 1)
-HideBtn.Font = Enum.Font.GothamBold
-Instance.new("UICorner", HideBtn).CornerRadius = UDim.new(0, 6)
-
-HideBtn.MouseButton1Click:Connect(function()
-    Main.Visible = false
-    MiniBtn.Visible = true
-end)
-MiniBtn.MouseButton1Click:Connect(function()
-    MiniBtn.Visible = false
-    Main.Visible = true
-end)
-
-local function MakeToggle(text, y, key)
-    local b = Instance.new("TextButton", Main)
-    b.Size = UDim2.new(1, -24, 0, 30)
-    b.Position = UDim2.fromOffset(12, y)
-    b.BackgroundColor3 = State[key] and Color3.fromRGB(126, 34, 206) or Color3.fromRGB(42, 22, 60)
-    b.Text = text .. ": " .. (State[key] and "ON" or "OFF")
-    b.TextColor3 = Color3.new(1, 1, 1)
-    b.TextSize = 12
-    b.Font = Enum.Font.GothamSemibold
-    Instance.new("UICorner", b).CornerRadius = UDim.new(0, 7)
-
-    b.MouseButton1Click:Connect(function()
-        State[key] = not State[key]
-        b.BackgroundColor3 = State[key] and Color3.fromRGB(126, 34, 206) or Color3.fromRGB(42, 22, 60)
-        b.Text = text .. ": " .. (State[key] and "ON" or "OFF")
-    end)
-end
-
-MakeToggle("Bypass CD + Hook", 46, "BypassCD")
-MakeToggle("The Cure Aim + Laser", 82, "CureAim")
-
-local GrabAct = Instance.new("TextButton", Main)
-GrabAct.Size = UDim2.new(0.5, -16, 0, 34)
-GrabAct.Position = UDim2.fromOffset(12, 122)
-GrabAct.BackgroundColor3 = Color3.fromRGB(168, 85, 247)
-GrabAct.Text = "Myers Grab [H]"
-GrabAct.TextColor3 = Color3.new(1, 1, 1)
-GrabAct.TextSize = 12
-GrabAct.Font = Enum.Font.GothamBold
-Instance.new("UICorner", GrabAct).CornerRadius = UDim.new(0, 8)
-GrabAct.MouseButton1Click:Connect(FireMyersGrab)
-
-local CureAct = Instance.new("TextButton", Main)
-CureAct.Size = UDim2.new(0.5, -16, 0, 34)
-CureAct.Position = UDim2.new(0.5, 4, 0, 122)
-CureAct.BackgroundColor3 = Color3.fromRGB(56, 189, 248)
-CureAct.Text = "Lempar Racun"
-CureAct.TextColor3 = Color3.fromRGB(15, 15, 25)
-CureAct.TextSize = 12
-CureAct.Font = Enum.Font.GothamBold
-Instance.new("UICorner", CureAct).CornerRadius = UDim.new(0, 8)
-CureAct.MouseButton1Click:Connect(TriggerCureThrow)
-
--- Drag Main
-do
-    local dragging, dragStart, startPos
-    Top.InputBegan:Connect(function(inp)
-        if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
-            dragging = true
-            dragStart = inp.Position
-            startPos = Main.Position
-            inp.Changed:Connect(function()
-                if inp.UserInputState == Enum.UserInputState.End then dragging = false end
+            pcall(function()
+                local remotes = ReplicatedStorage:FindFirstChild("Remotes")
+                local gameFold = remotes and remotes:FindFirstChild("Game")
+                local event = gameFold and gameFold:FindFirstChild("PlayerActionEvent")
+                if event then
+                    if event:IsA("RemoteEvent") then
+                        event:FireServer("ESCAPED", 200)
+                    elseif event:IsA("BindableEvent") then
+                        event:Fire("ESCAPED", 200)
+                    end
+                end
             end)
-        end
-    end)
-    UserInputService.InputChanged:Connect(function(inp)
-        if dragging and (inp.UserInputType == Enum.UserInputType.MouseMovement or inp.UserInputType == Enum.UserInputType.Touch) then
-            local d = inp.Position - dragStart
-            Main.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + d.X, startPos.Y.Scale, startPos.Y.Offset + d.Y)
+
+            if firetouchinterest and finishPart then
+                pcall(function() firetouchinterest(root, finishPart, 0) end)
+                pcall(function() firetouchinterest(root, finishPart, 1) end)
+            end
+
+            if i == 1 then
+                pcall(function() root.AssemblyLinearVelocity = Vector3.zero end)
+                root.CFrame = CFrame.new(exitPos + Vector3.new(0, 3, 0))
+            end
+
+            pcall(function()
+                local hum = char and char:FindFirstChildOfClass("Humanoid")
+                if hum then hum:MoveTo(exitPos) end
+            end)
+
+            task.wait(0.2)
         end
     end)
 end
 
-UserInputService.InputBegan:Connect(function(inp, gp)
-    if not gp and inp.KeyCode == State.GrabHotkey and State.BypassGrab then
-        FireMyersGrab()
+-- ============================================================
+-- ROOT SCREEN GUI (Z Serif Font Fixed + Mobile Safe Sizing)
+-- ============================================================
+local ScreenGui = Create("ScreenGui", {
+    Name = "ZedHubUI",
+    ResetOnSpawn = false,
+    DisplayOrder = 9999,
+    IgnoreGuiInset = true,
+    ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
+}, ParentGui)
+
+local MiniContainer = Create("Frame", {
+    Name = "ZedHubMini",
+    Size = UDim2.fromOffset(62, 62),
+    Position = UDim2.new(0, 20, 0.25, 0),
+    BackgroundTransparency = 1,
+    Visible = false,
+    ZIndex = 100,
+}, ScreenGui)
+
+local RainbowHalo = Create("Frame", {
+    Size = UDim2.fromScale(1, 1),
+    AnchorPoint = Vector2.new(0.5, 0.5),
+    Position = UDim2.fromScale(0.5, 0.5),
+    BackgroundColor3 = Color3.new(1, 1, 1),
+    BackgroundTransparency = 0.55,
+    ZIndex = 100,
+}, MiniContainer)
+Corner(RainbowHalo, 999)
+
+local HaloGrad = Create("UIGradient", {
+    Color = ColorSequence.new({
+        ColorSequenceKeypoint.new(0.00, Color3.fromRGB(255, 64, 129)),
+        ColorSequenceKeypoint.new(0.25, Color3.fromRGB(168, 85, 247)),
+        ColorSequenceKeypoint.new(0.50, Color3.fromRGB(56, 189, 248)),
+        ColorSequenceKeypoint.new(0.75, Color3.fromRGB(52, 211, 153)),
+        ColorSequenceKeypoint.new(1.00, Color3.fromRGB(255, 64, 129)),
+    })
+}, RainbowHalo)
+table.insert(RainbowGradients, HaloGrad)
+
+local MiniBtn = Create("TextButton", {
+    Size = UDim2.fromOffset(50, 50),
+    AnchorPoint = Vector2.new(0.5, 0.5),
+    Position = UDim2.fromScale(0.5, 0.5),
+    BackgroundColor3 = Color3.fromRGB(26, 10, 40),
+    BackgroundTransparency = 0.08,
+    Text = "",
+    AutoButtonColor = false,
+    ZIndex = 101,
+}, MiniContainer)
+Corner(MiniBtn, 999)
+
+local OuterRing = Create("Frame", {
+    Size = UDim2.fromOffset(42, 42),
+    AnchorPoint = Vector2.new(0.5, 0.5),
+    Position = UDim2.fromScale(0.5, 0.5),
+    BackgroundTransparency = 1,
+    ZIndex = 102,
+}, MiniBtn)
+Corner(OuterRing, 999)
+Stroke(OuterRing, Color3.fromRGB(192, 132, 252), 1.4, 0.25)
+
+local InnerRing = Create("Frame", {
+    Size = UDim2.fromOffset(36, 36),
+    AnchorPoint = Vector2.new(0.5, 0.5),
+    Position = UDim2.fromScale(0.5, 0.5),
+    BackgroundTransparency = 1,
+    ZIndex = 102,
+}, MiniBtn)
+Corner(InnerRing, 999)
+Stroke(InnerRing, Color3.fromRGB(147, 51, 234), 1.0, 0.4)
+
+Create("TextLabel", {
+    Size = UDim2.fromScale(1, 1),
+    BackgroundTransparency = 1,
+    Text = "Z",
+    TextColor3 = Color3.fromRGB(216, 140, 255),
+    TextSize = 26,
+    Font = Enum.Font.SourceSerif,
+    TextStrokeColor3 = Color3.fromRGB(168, 85, 247),
+    TextStrokeTransparency = 0.6,
+    ZIndex = 103,
+}, MiniBtn)
+
+MakeDraggable(MiniBtn, MiniContainer)
+
+local vpSize = (workspace.CurrentCamera and workspace.CurrentCamera.ViewportSize) or Vector2.new(800, 450)
+local mainW = math.clamp(vpSize.X - 36, 340, 600)
+local mainH = math.clamp(vpSize.Y - 36, 230, 350)
+
+local MainFrame = Create("Frame", {
+    Name = "MainFrame",
+    Size = UDim2.fromOffset(mainW, mainH),
+    Position = UDim2.fromScale(0.5, 0.5),
+    AnchorPoint = Vector2.new(0.5, 0.5),
+    BackgroundColor3 = Theme.BgMain,
+    BackgroundTransparency = 0.18,
+    ClipsDescendants = true,
+}, ScreenGui)
+Corner(MainFrame, 12)
+AddRainbowBorder(MainFrame, 2)
+
+local Topbar = Create("Frame", {
+    Size = UDim2.new(1, 0, 0, 42),
+    BackgroundColor3 = Theme.BgSidebar,
+    BackgroundTransparency = 0.2,
+    BorderSizePixel = 0,
+}, MainFrame)
+MakeDraggable(Topbar, MainFrame)
+
+Create("Frame", {
+    Size = UDim2.new(1, 0, 0, 1),
+    Position = UDim2.new(0, 0, 1, -1),
+    BackgroundColor3 = Theme.Border,
+    BackgroundTransparency = 0.4,
+    BorderSizePixel = 0,
+}, Topbar)
+
+Create("TextLabel", {
+    Size = UDim2.fromOffset(88, 42),
+    Position = UDim2.fromOffset(16, 0),
+    BackgroundTransparency = 1,
+    Text = "ZedHub",
+    TextColor3 = Theme.TextWhite,
+    TextSize = 18,
+    Font = Enum.Font.GothamBold,
+    TextXAlignment = Enum.TextXAlignment.Left,
+}, Topbar)
+
+local Badge = Create("Frame", {
+    Size = UDim2.fromOffset(118, 22),
+    Position = UDim2.fromOffset(96, 10),
+    BackgroundColor3 = Theme.BadgePurple,
+    BackgroundTransparency = 0.15,
+}, Topbar)
+Corner(Badge, 11)
+Create("TextLabel", {
+    Size = UDim2.fromScale(1, 1),
+    BackgroundTransparency = 1,
+    Text = "Violence District",
+    TextColor3 = Theme.TextWhite,
+    TextSize = 10,
+    Font = Enum.Font.GothamSemibold,
+}, Badge)
+
+local FpsPill = Create("Frame", {
+    Size = UDim2.fromOffset(64, 22),
+    Position = UDim2.new(1, -136, 0, 10),
+    BackgroundColor3 = Theme.BgCard,
+    BackgroundTransparency = 0.25,
+}, Topbar)
+Corner(FpsPill, 11)
+Stroke(FpsPill, Theme.Border, 1, 0.3)
+local FpsLabel = Create("TextLabel", {
+    Size = UDim2.fromScale(1, 1),
+    BackgroundTransparency = 1,
+    Text = "60 FPS",
+    TextColor3 = Color3.fromRGB(250, 204, 21),
+    TextSize = 11,
+    Font = Enum.Font.GothamBold,
+}, FpsPill)
+
+local MinBtn = Create("TextButton", {
+    Size = UDim2.fromOffset(26, 26),
+    Position = UDim2.new(1, -64, 0, 8),
+    BackgroundTransparency = 1,
+    Text = "–",
+    TextColor3 = Theme.TextWhite,
+    TextSize = 18,
+    Font = Enum.Font.GothamBold,
+}, Topbar)
+
+local CloseBtn = Create("TextButton", {
+    Size = UDim2.fromOffset(26, 26),
+    Position = UDim2.new(1, -34, 0, 8),
+    BackgroundTransparency = 1,
+    Text = "×",
+    TextColor3 = Theme.TextWhite,
+    TextSize = 20,
+    Font = Enum.Font.GothamBold,
+}, Topbar)
+
+local sidebarW = math.clamp(math.floor(mainW * 0.21), 96, 122)
+local Sidebar = Create("Frame", {
+    Size = UDim2.new(0, sidebarW, 1, -42),
+    Position = UDim2.fromOffset(0, 42),
+    BackgroundColor3 = Theme.BgSidebar,
+    BackgroundTransparency = 0.25,
+    BorderSizePixel = 0,
+}, MainFrame)
+
+Create("Frame", {
+    Size = UDim2.new(0, 1, 1, 0),
+    Position = UDim2.new(1, -1, 0, 0),
+    BackgroundColor3 = Theme.Border,
+    BackgroundTransparency = 0.4,
+    BorderSizePixel = 0,
+}, Sidebar)
+
+local TabList = Create("Frame", {
+    Size = UDim2.new(1, 0, 1, -46),
+    Position = UDim2.fromOffset(0, 8),
+    BackgroundTransparency = 1,
+}, Sidebar)
+Create("UIListLayout", { Padding = UDim.new(0, 2), SortOrder = Enum.SortOrder.LayoutOrder }, TabList)
+
+local UserFooter = Create("Frame", {
+    Size = UDim2.new(1, 0, 0, 40),
+    Position = UDim2.new(0, 0, 1, -40),
+    BackgroundTransparency = 1,
+}, Sidebar)
+Create("Frame", {
+    Size = UDim2.new(1, 0, 0, 1),
+    BackgroundColor3 = Theme.Border,
+    BackgroundTransparency = 0.4,
+    BorderSizePixel = 0,
+}, UserFooter)
+local StatusDot = Create("Frame", {
+    Size = UDim2.fromOffset(8, 8),
+    Position = UDim2.fromOffset(12, 16),
+    BackgroundColor3 = Theme.Success,
+}, UserFooter)
+Corner(StatusDot, 4)
+Create("TextLabel", {
+    Size = UDim2.new(1, -30, 1, 0),
+    Position = UDim2.fromOffset(26, 0),
+    BackgroundTransparency = 1,
+    Text = LocalPlayer.Name,
+    TextColor3 = Theme.TextWhite,
+    TextSize = 11,
+    Font = Enum.Font.GothamSemibold,
+    TextXAlignment = Enum.TextXAlignment.Left,
+    TextTruncate = Enum.TextTruncate.AtEnd,
+}, UserFooter)
+
+local ContentArea = Create("Frame", {
+    Size = UDim2.new(1, -sidebarW, 1, -42),
+    Position = UDim2.fromOffset(sidebarW, 42),
+    BackgroundTransparency = 1,
+}, MainFrame)
+
+local PopupBackdrop = Create("TextButton", {
+    Name = "DropdownBackdrop",
+    Size = UDim2.new(1, 0, 1, -42),
+    Position = UDim2.fromOffset(0, 42),
+    BackgroundTransparency = 1,
+    Text = "",
+    Visible = false,
+    ZIndex = 49,
+}, MainFrame)
+
+local PopupOverlay = Create("Frame", {
+    Name = "DropdownPopupOverlay",
+    Size = UDim2.new(0, 210, 1, -56),
+    Position = UDim2.new(1, -218, 0, 48),
+    BackgroundColor3 = Color3.fromRGB(28, 12, 42),
+    BackgroundTransparency = 0.22,
+    Visible = false,
+    ZIndex = 50,
+}, MainFrame)
+Corner(PopupOverlay, 10)
+AddRainbowBorder(PopupOverlay, 1.8)
+
+local PopupSearch = Create("TextBox", {
+    Size = UDim2.new(1, -16, 0, 30),
+    Position = UDim2.fromOffset(8, 8),
+    BackgroundColor3 = Color3.fromRGB(45, 20, 66),
+    BackgroundTransparency = 0.35,
+    PlaceholderText = "Search...",
+    PlaceholderColor3 = Color3.fromRGB(216, 196, 232),
+    Text = "",
+    TextColor3 = Color3.fromRGB(255, 255, 255),
+    TextSize = 12,
+    Font = Enum.Font.Gotham,
+    ClearTextOnFocus = false,
+    ZIndex = 51,
+}, PopupOverlay)
+Corner(PopupSearch, 6)
+Stroke(PopupSearch, Color3.fromRGB(168, 85, 247), 1, 0.5)
+
+local PopupScroll = Create("ScrollingFrame", {
+    Size = UDim2.new(1, -14, 1, -52),
+    Position = UDim2.fromOffset(7, 44),
+    BackgroundTransparency = 1,
+    BorderSizePixel = 0,
+    ScrollBarThickness = 3,
+    ScrollBarImageColor3 = Theme.Accent,
+    AutomaticCanvasSize = Enum.AutomaticSize.Y,
+    CanvasSize = UDim2.new(0, 0, 0, 0),
+    ZIndex = 51,
+}, PopupOverlay)
+Create("UIListLayout", { Padding = UDim.new(0, 4), SortOrder = Enum.SortOrder.LayoutOrder }, PopupScroll)
+
+local ActivePopupBtn = nil
+local PopupSearchConn = nil
+local RenderConn = nil
+local ESP_Running = true
+
+local function ClosePopup()
+    PopupOverlay.Visible = false
+    PopupBackdrop.Visible = false
+    ActivePopupBtn = nil
+end
+
+PopupBackdrop.MouseButton1Click:Connect(ClosePopup)
+
+MinBtn.MouseButton1Click:Connect(function()
+    ClosePopup()
+    MainFrame.Visible = false
+    MiniContainer.Visible = true
+end)
+
+MiniBtn.MouseButton1Click:Connect(function()
+    MiniContainer.Visible = false
+    MainFrame.Visible = true
+end)
+
+-- Sistem Tab
+local Tabs = {}
+local function CreateTab(name, order)
+    local Btn = Create("TextButton", {
+        Size = UDim2.new(1, 0, 0, 32),
+        BackgroundColor3 = Theme.BgCard,
+        BackgroundTransparency = 1,
+        Text = "",
+        LayoutOrder = order,
+    }, TabList)
+
+    local Indicator = Create("Frame", {
+        Size = UDim2.new(0, 3, 0, 18),
+        Position = UDim2.fromOffset(0, 7),
+        BackgroundColor3 = Theme.Accent,
+        Visible = false,
+    }, Btn)
+    Corner(Indicator, 2)
+
+    local Label = Create("TextLabel", {
+        Size = UDim2.new(1, -18, 1, 0),
+        Position = UDim2.fromOffset(14, 0),
+        BackgroundTransparency = 1,
+        Text = name,
+        TextColor3 = Theme.TextMuted,
+        TextSize = 12,
+        Font = Enum.Font.GothamMedium,
+        TextXAlignment = Enum.TextXAlignment.Left,
+    }, Btn)
+
+    local Page = Create("ScrollingFrame", {
+        Size = UDim2.new(1, -16, 1, -14),
+        Position = UDim2.fromOffset(8, 7),
+        BackgroundTransparency = 1,
+        BorderSizePixel = 0,
+        ScrollBarThickness = 3,
+        ScrollBarImageColor3 = Theme.Accent,
+        CanvasSize = UDim2.new(0, 0, 0, 0),
+        AutomaticCanvasSize = Enum.AutomaticSize.Y,
+        Visible = false,
+    }, ContentArea)
+
+    Create("UIListLayout", { Padding = UDim.new(0, 8), SortOrder = Enum.SortOrder.LayoutOrder }, Page)
+    Create("UIPadding", { PaddingRight = UDim.new(0, 6), PaddingBottom = UDim.new(0, 8) }, Page)
+
+    Tabs[name] = { Btn = Btn, Label = Label, Indicator = Indicator, Page = Page }
+
+    local function Select()
+        ClosePopup()
+        for _, t in pairs(Tabs) do
+            t.Page.Visible = false
+            t.Indicator.Visible = false
+            t.Label.TextColor3 = Theme.TextMuted
+            t.Btn.BackgroundTransparency = 1
+        end
+        Page.Visible = true
+        Indicator.Visible = true
+        Label.TextColor3 = Theme.TextWhite
+        Btn.BackgroundTransparency = 0.45
+    end
+
+    Btn.MouseButton1Click:Connect(Select)
+    return Page, Select
+end
+
+local function CreateAccordion(parent, title, defaultOpen)
+    local Wrapper = Create("Frame", {
+        Size = UDim2.new(1, 0, 0, 0),
+        AutomaticSize = Enum.AutomaticSize.Y,
+        BackgroundColor3 = Theme.BgCard,
+        BackgroundTransparency = 0.35,
+    }, parent)
+    Corner(Wrapper, 8)
+    Stroke(Wrapper, Theme.Border, 1, 0.35)
+    Create("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder }, Wrapper)
+
+    local Header = Create("TextButton", {
+        Size = UDim2.new(1, 0, 0, 34),
+        BackgroundTransparency = 1,
+        Text = "",
+        LayoutOrder = 1,
+    }, Wrapper)
+
+    Create("TextLabel", {
+        Size = UDim2.new(1, -36, 1, 0),
+        Position = UDim2.fromOffset(12, 0),
+        BackgroundTransparency = 1,
+        Text = title,
+        TextColor3 = Theme.TextWhite,
+        TextSize = 13,
+        Font = Enum.Font.GothamBold,
+        TextXAlignment = Enum.TextXAlignment.Left,
+    }, Header)
+
+    local Arrow = Create("TextLabel", {
+        Size = UDim2.fromOffset(24, 34),
+        Position = UDim2.new(1, -28, 0, 0),
+        BackgroundTransparency = 1,
+        Text = defaultOpen and "v" or ">",
+        TextColor3 = Theme.AccentGlow,
+        TextSize = 12,
+        Font = Enum.Font.GothamBold,
+    }, Header)
+
+    local Body = Create("Frame", {
+        Size = UDim2.new(1, 0, 0, 0),
+        AutomaticSize = Enum.AutomaticSize.Y,
+        BackgroundTransparency = 1,
+        Visible = defaultOpen or false,
+        LayoutOrder = 2,
+    }, Wrapper)
+
+    Create("UIListLayout", { Padding = UDim.new(0, 7), SortOrder = Enum.SortOrder.LayoutOrder }, Body)
+    Create("UIPadding", { PaddingLeft = UDim.new(0, 12), PaddingRight = UDim.new(0, 12), PaddingTop = UDim.new(0, 2), PaddingBottom = UDim.new(0, 10) }, Body)
+
+    Header.MouseButton1Click:Connect(function()
+        Body.Visible = not Body.Visible
+        Arrow.Text = Body.Visible and "v" or ">"
+    end)
+
+    return Body
+end
+
+local function AddToggle(parent, text, default, callback)
+    local Row = Create("Frame", { Size = UDim2.new(1, 0, 0, 26), BackgroundTransparency = 1 }, parent)
+    Create("TextLabel", {
+        Size = UDim2.new(1, -50, 1, 0),
+        BackgroundTransparency = 1,
+        Text = text,
+        TextColor3 = Theme.TextWhite,
+        TextSize = 12,
+        Font = Enum.Font.Gotham,
+        TextXAlignment = Enum.TextXAlignment.Left,
+    }, Row)
+
+    local state = default or false
+    local Switch = Create("TextButton", {
+        Size = UDim2.fromOffset(40, 20),
+        Position = UDim2.new(1, -40, 0.5, -10),
+        BackgroundColor3 = state and Theme.Accent or Theme.ToggleOff,
+        Text = "",
+    }, Row)
+    Corner(Switch, 10)
+
+    local Knob = Create("Frame", {
+        Size = UDim2.fromOffset(14, 14),
+        Position = state and UDim2.fromOffset(23, 3) or UDim2.fromOffset(3, 3),
+        BackgroundColor3 = Theme.TextWhite,
+    }, Switch)
+    Corner(Knob, 7)
+
+    Switch.MouseButton1Click:Connect(function()
+        state = not state
+        TweenService:Create(Switch, TweenInfo.new(0.15), { BackgroundColor3 = state and Theme.Accent or Theme.ToggleOff }):Play()
+        TweenService:Create(Knob, TweenInfo.new(0.15), { Position = state and UDim2.fromOffset(23, 3) or UDim2.fromOffset(3, 3) }):Play()
+        if callback then callback(state) end
+    end)
+end
+
+local function AddButton(parent, labelText, btnText, isPrimary, callback)
+    local Row = Create("Frame", { Size = UDim2.new(1, 0, 0, 30), BackgroundTransparency = 1 }, parent)
+    Create("TextLabel", {
+        Size = UDim2.new(0.55, 0, 1, 0),
+        BackgroundTransparency = 1,
+        Text = labelText,
+        TextColor3 = Theme.TextWhite,
+        TextSize = 12,
+        Font = Enum.Font.Gotham,
+        TextXAlignment = Enum.TextXAlignment.Left,
+    }, Row)
+
+    local Btn = Create("TextButton", {
+        Size = UDim2.new(0.42, 0, 0, 26),
+        Position = UDim2.new(0.58, 0, 0.5, -13),
+        BackgroundColor3 = isPrimary and Theme.Accent or Theme.BgInput,
+        BackgroundTransparency = isPrimary and 0.1 or 0.3,
+        Text = btnText,
+        TextColor3 = Theme.TextWhite,
+        TextSize = 12,
+        Font = Enum.Font.GothamBold,
+    }, Row)
+    Corner(Btn, 6)
+    if not isPrimary then Stroke(Btn, Theme.Border, 1, 0.3) end
+
+    Btn.MouseButton1Click:Connect(function()
+        if callback then callback() end
+    end)
+end
+
+local function AddInput(parent, labelText, placeholder, defaultVal, callback)
+    local Row = Create("Frame", { Size = UDim2.new(1, 0, 0, 28), BackgroundTransparency = 1 }, parent)
+    Create("TextLabel", {
+        Size = UDim2.new(0.55, 0, 1, 0),
+        BackgroundTransparency = 1,
+        Text = labelText,
+        TextColor3 = Theme.TextWhite,
+        TextSize = 12,
+        Font = Enum.Font.Gotham,
+        TextXAlignment = Enum.TextXAlignment.Left,
+    }, Row)
+
+    local Box = Create("TextBox", {
+        Size = UDim2.new(0.42, 0, 0, 24),
+        Position = UDim2.new(0.58, 0, 0.5, -12),
+        BackgroundColor3 = Theme.BgInput,
+        BackgroundTransparency = 0.25,
+        PlaceholderText = placeholder or "",
+        PlaceholderColor3 = Theme.TextMuted,
+        Text = defaultVal or "",
+        TextColor3 = Theme.TextWhite,
+        TextSize = 12,
+        Font = Enum.Font.GothamMedium,
+        ClearTextOnFocus = false,
+    }, Row)
+    Corner(Box, 6)
+    Stroke(Box, Theme.Border, 1, 0.35)
+
+    Box.FocusLost:Connect(function()
+        if callback then callback(Box.Text) end
+    end)
+end
+
+local function AddDropdown(parent, labelText, options, defaultText, callback, multiSelect)
+    local Row = Create("Frame", { Size = UDim2.new(1, 0, 0, 28), BackgroundTransparency = 1 }, parent)
+
+    Create("TextLabel", {
+        Size = UDim2.new(0.55, 0, 1, 0),
+        BackgroundTransparency = 1,
+        Text = labelText,
+        TextColor3 = Theme.TextWhite,
+        TextSize = 12,
+        Font = Enum.Font.Gotham,
+        TextXAlignment = Enum.TextXAlignment.Left,
+    }, Row)
+
+    local DropBtn = Create("TextButton", {
+        Size = UDim2.new(0.42, 0, 0, 24),
+        Position = UDim2.new(0.58, 0, 0.5, -12),
+        BackgroundColor3 = Theme.BgInput,
+        BackgroundTransparency = 0.25,
+        Text = (defaultText or "Select") .. "  >",
+        TextColor3 = Theme.TextWhite,
+        TextSize = 11,
+        Font = Enum.Font.GothamMedium,
+        TextTruncate = Enum.TextTruncate.AtEnd,
+    }, Row)
+    Corner(DropBtn, 6)
+    Stroke(DropBtn, Theme.Border, 1, 0.35)
+
+    local selectedMap = {}
+
+    local function OpenPopup()
+        if PopupOverlay.Visible and ActivePopupBtn == DropBtn then
+            ClosePopup()
+            return
+        end
+
+        ActivePopupBtn = DropBtn
+        PopupBackdrop.Visible = true
+        PopupOverlay.Visible = true
+        PopupSearch.Text = ""
+
+        for _, child in ipairs(PopupScroll:GetChildren()) do
+            if child:IsA("TextButton") then
+                child:Destroy()
+            end
+        end
+
+        local itemButtons = {}
+        for _, opt in ipairs(options) do
+            local isSel = selectedMap[opt] == true
+            local ItemBtn = Create("TextButton", {
+                Size = UDim2.new(1, -4, 0, 28),
+                BackgroundColor3 = Color3.fromRGB(126, 34, 206),
+                BackgroundTransparency = isSel and 0.45 or 0.85,
+                Text = (isSel and "  [x] " or "  [ ] ") .. opt,
+                TextColor3 = Color3.fromRGB(255, 255, 255),
+                TextSize = 12,
+                Font = Enum.Font.Gotham,
+                TextXAlignment = Enum.TextXAlignment.Left,
+                ZIndex = 52,
+            }, PopupScroll)
+            Corner(ItemBtn, 6)
+
+            ItemBtn.MouseButton1Click:Connect(function()
+                if multiSelect then
+                    selectedMap[opt] = not selectedMap[opt]
+                    local nowSel = selectedMap[opt]
+                    ItemBtn.Text = (nowSel and "  [x] " or "  [ ] ") .. opt
+                    ItemBtn.BackgroundTransparency = nowSel and 0.45 or 0.85
+
+                    local chosen = {}
+                    for k, v in pairs(selectedMap) do
+                        if v then table.insert(chosen, k) end
+                    end
+                    DropBtn.Text = (#chosen > 0 and table.concat(chosen, ", ") or (defaultText or "Select")) .. "  >"
+                    if callback then callback(chosen) end
+                else
+                    selectedMap = { [opt] = true }
+                    DropBtn.Text = opt .. "  >"
+                    ClosePopup()
+                    if callback then callback(opt) end
+                end
+            end)
+
+            table.insert(itemButtons, { btn = ItemBtn, lower = opt:lower() })
+        end
+
+        if PopupSearchConn then PopupSearchConn:Disconnect() end
+        PopupSearchConn = PopupSearch:GetPropertyChangedSignal("Text"):Connect(function()
+            local q = PopupSearch.Text:lower()
+            for _, item in ipairs(itemButtons) do
+                item.btn.Visible = (q == "" or item.lower:find(q, 1, true) ~= nil)
+            end
+        end)
+    end
+
+    DropBtn.MouseButton1Click:Connect(OpenPopup)
+end
+
+-- ============================================================
+-- TABS: VIOLENCE DISTRICT
+-- ============================================================
+local InfoPage, SelectInfo = CreateTab("Info", 1)
+local VisualPage   = CreateTab("Visual", 2)
+local SurvivorPage = CreateTab("Survivor", 3)
+local KillerPage   = CreateTab("Killer", 4)
+local AimPage      = CreateTab("Aim", 5)
+local PlayerPage   = CreateTab("Player", 6)
+
+local WelcomeCard = Create("Frame", {
+    Size = UDim2.new(1, 0, 0, 68),
+    BackgroundColor3 = Theme.BgCard,
+    BackgroundTransparency = 0.35,
+}, InfoPage)
+Corner(WelcomeCard, 8)
+Stroke(WelcomeCard, Theme.Border, 1, 0.35)
+
+Create("TextLabel", {
+    Size = UDim2.new(1, -24, 0, 24),
+    Position = UDim2.fromOffset(14, 12),
+    BackgroundTransparency = 1,
+    Text = "Welcome to ZedHub, " .. LocalPlayer.Name .. "!",
+    TextColor3 = Theme.TextWhite,
+    TextSize = 16,
+    Font = Enum.Font.GothamBold,
+    TextXAlignment = Enum.TextXAlignment.Left,
+}, WelcomeCard)
+
+Create("TextLabel", {
+    Size = UDim2.new(1, -24, 0, 18),
+    Position = UDim2.fromOffset(14, 38),
+    BackgroundTransparency = 1,
+    Text = "Beat Killer + 4 Killer Cooldown Bypasses (Abyss, Jeff, Jason, Hidden).",
+    TextColor3 = Theme.TextMuted,
+    TextSize = 11,
+    Font = Enum.Font.Gotham,
+    TextXAlignment = Enum.TextXAlignment.Left,
+}, WelcomeCard)
+
+local StatusGrid = Create("Frame", { Size = UDim2.new(1, 0, 0, 120), BackgroundTransparency = 1 }, InfoPage)
+Create("UIGridLayout", { CellSize = UDim2.new(0.49, 0, 0, 54), CellPadding = UDim2.new(0.02, 0, 0, 8) }, StatusGrid)
+
+local function AddStatusCard(title, val)
+    local Card = Create("Frame", { BackgroundColor3 = Theme.BgCard, BackgroundTransparency = 0.35 }, StatusGrid)
+    Corner(Card, 8)
+    Stroke(Card, Theme.Border, 1, 0.35)
+    Create("TextLabel", {
+        Size = UDim2.new(1, -16, 0, 16),
+        Position = UDim2.fromOffset(12, 9),
+        BackgroundTransparency = 1,
+        Text = title,
+        TextColor3 = Theme.TextMuted,
+        TextSize = 10,
+        Font = Enum.Font.GothamBold,
+        TextXAlignment = Enum.TextXAlignment.Left,
+    }, Card)
+    local ValLabel = Create("TextLabel", {
+        Size = UDim2.new(1, -16, 0, 20),
+        Position = UDim2.fromOffset(12, 26),
+        BackgroundTransparency = 1,
+        Text = val,
+        TextColor3 = Theme.TextWhite,
+        TextSize = 13,
+        Font = Enum.Font.GothamBold,
+        TextXAlignment = Enum.TextXAlignment.Left,
+    }, Card)
+    return ValLabel
+end
+
+local execName = (identifyexecutor and identifyexecutor()) or "Delta"
+AddStatusCard("EXECUTOR DETECTED", execName)
+AddStatusCard("GAME TARGET", "Violence District")
+local UptimeLabel = AddStatusCard("SESSION UPTIME", "00:00:00")
+local PingLabel = AddStatusCard("PING TIME", "0 ms")
+
+-- Visual
+local PlayerEspSec = CreateAccordion(VisualPage, "Player ESP V2", true)
+AddToggle(PlayerEspSec, "ESP Survivor", false, function(s) States.ESP_Survivor = s end)
+AddToggle(PlayerEspSec, "ESP Killer", false, function(s) States.ESP_Killer = s end)
+AddToggle(PlayerEspSec, "ESP Nametags", false, function(s) States.ESP_Nametags = s end)
+AddToggle(PlayerEspSec, "ESP Distance", false, function(s) States.ESP_Distance = s end)
+
+-- Survivor
+local SkillSec = CreateAccordion(SurvivorPage, "Skillcheck & Survival", true)
+AddToggle(SkillSec, "Auto Skillcheck", false, function(s) States.AutoSkillcheck = s end)
+AddToggle(SkillSec, "Pallet Reflex", false, function(s) States.PalletReflex = s end)
+AddToggle(SkillSec, "Auto Dodge Spear", false, function(s) States.AutoDodgeSpear = s end)
+AddToggle(SkillSec, "Bypass Gate", false, function(s)
+    States.BypassGate = s
+    VD.BypassGate = s
+    VD._KystBypassGate = 0
+    if s then VD_UpdateBypassGate() else VD_RestoreGateParts() end
+end)
+AddToggle(SkillSec, "Flee Killer", false, function(s) States.FleeKiller = s; VD.SURV_FleeKiller = s end)
+AddButton(SkillSec, "Beat Survivor Now", "Escape", true, function() VD_RunBeatSurvivor() end)
+
+-- Killer
+local CombatSec = CreateAccordion(KillerPage, "Combat & Hitbox", true)
+AddToggle(CombatSec, "Beat Killer", false, function(s)
+    States.BeatKiller = s
+    VD.BEAT_Killer = s
+    if not s then VD._KillerTarget = nil end
+end)
+AddToggle(CombatSec, "Auto Attack", false, function(s) States.AUTO_Attack = s; VD.AUTO_Attack = s end)
+AddInput(CombatSec, "Auto Attack Range", "12", "12", function(v) States.AUTO_AttackRange = math.clamp(tonumber(v) or 12, 4, 30); VD.AUTO_AttackRange = States.AUTO_AttackRange end)
+AddToggle(CombatSec, "Hitbox Expand", false, function(s) States.HITBOX_Enabled = s; VD.HITBOX_Enabled = s; pcall(KYS_UpdateHitboxes) end)
+AddInput(CombatSec, "Hitbox Size", "10", "10", function(v) States.HITBOX_Size = math.clamp(tonumber(v) or 10, 2, 50); VD.HITBOX_Size = States.HITBOX_Size; pcall(KYS_UpdateHitboxes) end)
+AddToggle(CombatSec, "Infinite Lunge", false, function(s) States.KILLER_InfLunge = s; VD.KILLER_InfLunge = s; pcall(VD_UpdateInfiniteLunge) end)
+
+local BypassSec = CreateAccordion(KillerPage, "4 Killer Cooldown Bypasses", true)
+AddToggle(BypassSec, "Bypass Cooldown (Abyss)", false, function(s)
+    States.KILLER_BypassCooldown = s
+    SyncKillerCooldownBypasses()
+end)
+AddToggle(BypassSec, "Infinite Frenzy (Jeff)", false, function(s)
+    States.KILLER_InfFrenzy = s
+    SyncKillerCooldownBypasses()
+end)
+AddToggle(BypassSec, "Infinite LakeMist (Jason)", false, function(s)
+    States.KILLER_InfLakeMist = s
+    SyncKillerCooldownBypasses()
+end)
+AddToggle(BypassSec, "Infinite Pursuit (Jason)", false, function(s)
+    States.KILLER_InfPursuit = s
+    SyncKillerCooldownBypasses()
+end)
+AddToggle(BypassSec, "Bypass Leap (Hidden)", false, function(s)
+    States.KILLER_BypassLeap = s
+    SyncKillerCooldownBypasses()
+end)
+AddToggle(BypassSec, "Fake Attack Bait", false, function(s)
+    States.KILLER_FakeAttack = s
+    KYS_ToggleFakeAttack(s)
+end)
+
+-- Aim (The Cure ditahan dulu sesuai permintaan)
+local AimbotSec = CreateAccordion(AimPage, "Aimbot", true)
+AddToggle(AimbotSec, "Aimbot", false, function(s) States.Aimbot = s end)
+
+-- Player
+local MoveSec = CreateAccordion(PlayerPage, "Movement", true)
+AddToggle(MoveSec, "Speed Hack", false, function(s) States.SpeedHack = s end)
+AddInput(MoveSec, "Walk Speed", "16", "16", function(v) States.WalkSpeed = tonumber(v) or 16 end)
+
+SelectInfo()
+
+-- Loop utama
+local startTime = os.clock()
+local frameCount, lastTick, rot = 0, os.clock(), 0
+
+local HeartbeatConn = RunService.Heartbeat:Connect(function()
+    if not ESP_Running then return end
+    pcall(KYS_BeatGameKiller)
+    pcall(VD_UpdateInfiniteLunge)
+    pcall(KYS_UpdateHitboxes)
+    pcall(KYS_AutoAttack)
+    if States.BypassGate then pcall(VD_UpdateBypassGate) end
+    if States.FleeKiller then pcall(VD_RunFleeKiller) end
+end)
+
+RenderConn = RunService.RenderStepped:Connect(function(dt)
+    rot = (rot + dt * 75) % 360
+    for _, grad in ipairs(RainbowGradients) do
+        grad.Rotation = rot
+    end
+    frameCount += 1
+    local now = os.clock()
+    if now - lastTick >= 0.5 then
+        FpsLabel.Text = tostring(math.floor(frameCount / (now - lastTick))) .. " FPS"
+        frameCount = 0
+        lastTick = now
+        local elapsed = math.floor(now - startTime)
+        UptimeLabel.Text = string.format("%02d:%02d:%02d", math.floor(elapsed / 3600), math.floor((elapsed % 3600) / 60), elapsed % 60)
+        local ping = 0
+        pcall(function() ping = math.floor(Stats.Network.ServerStatsItem["Data Ping"]:GetValue()) end)
+        PingLabel.Text = tostring(ping) .. " ms"
     end
 end)
 
-local rot = 0
-RunService.RenderStepped:Connect(function(dt)
-    rot = (rot + dt * 80) % 360
-    grad.Rotation = rot
+CloseBtn.MouseButton1Click:Connect(function()
+    ESP_Running = false
+    States.BeatKiller = false
+    States.KILLER_BypassCooldown = false
+    States.KILLER_InfFrenzy = false
+    States.KILLER_InfLakeMist = false
+    States.KILLER_InfPursuit = false
+    States.KILLER_BypassLeap = false
+    States.KILLER_FakeAttack = false
+    VD.BEAT_Killer = false
+    VD._KillerTarget = nil
+    SyncKillerCooldownBypasses()
+    KYS_ToggleFakeAttack(false)
+    RestoreAllHitboxes()
+    VD_UpdateInfiniteLunge()
+    VD_RestoreGateParts()
+    RestoreFirstPersonCamera()
+    if HitboxCleanupConn then HitboxCleanupConn:Disconnect(); HitboxCleanupConn = nil end
+    if HeartbeatConn then HeartbeatConn:Disconnect() end
+    if FirstPersonConn then FirstPersonConn:Disconnect() end
+    if RenderConn then RenderConn:Disconnect() end
+    ScreenGui:Destroy()
 end)
