@@ -1,5 +1,5 @@
 --[[
-    ZedHub UI - Violence District (Full Fixed + PalletDropEvent Reflex + 5 Modules + Gate/FP/Flee/Beat + Killer Combat)
+    ZedHub UI - Violence District (Full Fixed + PalletDropEvent Reflex + 5 Modules + Gate/FP/Flee/Beat + Killer Combat + 4 Killer Bypass/Laser)
     Theme: Purple Dahlia Transparent (Glass) + Animated Rainbow Border
     Side Pop-up Dropdown (Click Outside to Close) + Floating Serif "Z" Minimize Button
     Mobile Delta Ready + ESP V2 + Pallet Fix + Hook Counter + No Fog + Fullbright + Weather Themes + Auto Parry + Swift Vault + Auto Skillcheck + Pallet Reflex Stun + Camera Engine
@@ -137,6 +137,13 @@ local States = {
     AUTO_Attack = false, AUTO_AttackRange = 12,
     HITBOX_Enabled = false, HITBOX_Size = 10,
     KILLER_InfLunge = false,
+    KILLER_BypassCooldown = false,
+    KILLER_InfFrenzy = false,
+    KILLER_InfLakeMist = false,
+    KILLER_InfPursuit = false,
+    KILLER_BypassLeap = false,
+    KILLER_FakeAttack = false,
+    KILLER_FlaskLaser = false,
     AutoHook = false, DestroyPallets = false,
     AutoKickGen = false, BlockAllVaults = false, AntiBlind = false,
     RemovePalletWrong = false, NoSlowdown = false, BeatKiller = false,
@@ -163,6 +170,13 @@ local VD = {
     SURV_FleeKiller = false,
     SURV_FleeDistance = 40,
     KILLER_InfLunge = false,
+    KILLER_BypassCooldown = false,
+    KILLER_InfFrenzy = false,
+    KILLER_InfLakeMist = false,
+    KILLER_InfPursuit = false,
+    KILLER_BypassLeap = false,
+    KILLER_FakeAttack = false,
+    KILLER_FlaskLaser = false,
     AUTO_Attack = false,
     AUTO_AttackRange = 12,
     HITBOX_Enabled = false,
@@ -199,6 +213,394 @@ end
 local function GetLocalRoot()
     local char = LocalPlayer.Character
     return char and char:FindFirstChild("HumanoidRootPart")
+end
+
+-- ============================================================
+-- 4 KILLER COOLDOWN BYPASSES + FAKE ATTACK + CURE FLASK LASER
+-- ============================================================
+getgenv().KYS_AbyssCooldownBypassConnection = nil
+getgenv().KYS_CorruptHandlerFunc = nil
+getgenv().KYS_JeffCooldownBypassThread = nil
+getgenv().KYS_SlasherCooldownBypassThread = nil
+getgenv().KYS_FakeAttackThread = nil
+getgenv().KYS_CureFlaskLaserThread = nil
+getgenv().KYS_CureFlaskLaserPart = nil
+getgenv().KYS_HiddenLeapBypassThread = nil
+
+local function VD_SyncKillerBypassFlags()
+    VD.KILLER_BypassCooldown = States.KILLER_BypassCooldown == true
+    VD.KILLER_InfFrenzy = States.KILLER_InfFrenzy == true
+    VD.KILLER_InfLakeMist = States.KILLER_InfLakeMist == true
+    VD.KILLER_InfPursuit = States.KILLER_InfPursuit == true
+    VD.KILLER_BypassLeap = States.KILLER_BypassLeap == true
+    VD.KILLER_FakeAttack = States.KILLER_FakeAttack == true
+    VD.KILLER_FlaskLaser = States.KILLER_FlaskLaser == true
+end
+
+function KYS_StartAbyssCooldownBypass()
+    VD_SyncKillerBypassFlags()
+    if not getgc or not debug or not debug.getconstants or not debug.getupvalues or not debug.setupvalue then
+        return
+    end
+
+    if not getgenv().KYS_CorruptHandlerFunc then
+        for _, v in pairs(getgc(true)) do
+            if type(v) == "function" and islclosure(v) then
+                local ok, constants = pcall(debug.getconstants, v)
+                if ok and type(constants) == "table"
+                    and table.find(constants, "corrupt")
+                    and table.find(constants, "Immobile") then
+                    getgenv().KYS_CorruptHandlerFunc = v
+                    break
+                end
+            end
+        end
+    end
+
+    if not getgenv().KYS_CorruptHandlerFunc then return end
+
+    if getgenv().KYS_AbyssCooldownBypassConnection then
+        getgenv().KYS_AbyssCooldownBypassConnection:Disconnect()
+        getgenv().KYS_AbyssCooldownBypassConnection = nil
+    end
+
+    getgenv().KYS_AbyssCooldownBypassConnection = RunService.Heartbeat:Connect(function()
+        if not VD.KILLER_BypassCooldown then return end
+        local fn = getgenv().KYS_CorruptHandlerFunc
+        if not fn then return end
+        pcall(function()
+            for idx, val in pairs(debug.getupvalues(fn)) do
+                if type(val) == "boolean" and val == false then
+                    debug.setupvalue(fn, idx, true)
+                end
+            end
+        end)
+    end)
+end
+
+function KYS_StopAbyssCooldownBypass()
+    States.KILLER_BypassCooldown = false
+    VD.KILLER_BypassCooldown = false
+    if getgenv().KYS_AbyssCooldownBypassConnection then
+        getgenv().KYS_AbyssCooldownBypassConnection:Disconnect()
+        getgenv().KYS_AbyssCooldownBypassConnection = nil
+    end
+end
+
+function KYS_StartJeffCooldownBypass()
+    VD_SyncKillerBypassFlags()
+    if getgenv().KYS_JeffCooldownBypassThread then return end
+    getgenv().KYS_JeffCooldownBypassThread = task.spawn(function()
+        while VD.KILLER_InfFrenzy do
+            pcall(function()
+                local char = LocalPlayer.Character
+                if char and char:GetAttribute("Frenzy") ~= true then
+                    char:SetAttribute("Frenzy", true)
+                end
+            end)
+            task.wait(0.05)
+        end
+        getgenv().KYS_JeffCooldownBypassThread = nil
+    end)
+end
+
+function KYS_StopJeffCooldownBypass()
+    States.KILLER_InfFrenzy = false
+    VD.KILLER_InfFrenzy = false
+    pcall(function()
+        local char = LocalPlayer.Character
+        if char and char:GetAttribute("Frenzy") == true then
+            char:SetAttribute("Frenzy", false)
+            local remotes = ReplicatedStorage:FindFirstChild("Remotes")
+            local killers = remotes and remotes:FindFirstChild("Killers")
+            local killer = killers and killers:FindFirstChild("Killer")
+            local deact = killer and killer:FindFirstChild("Deactivatefromclient")
+            if deact and deact:IsA("RemoteEvent") then
+                deact:FireServer()
+            end
+        end
+    end)
+end
+
+function KYS_StartSlasherCooldownBypass()
+    VD_SyncKillerBypassFlags()
+    if getgenv().KYS_SlasherCooldownBypassThread then return end
+    if not getgc or not debug or not debug.getconstants or not debug.setupvalue then return end
+
+    getgenv().KYS_SlasherCooldownBypassThread = task.spawn(function()
+        local toggleFunc, pursuitHandler = nil, nil
+
+        local function scanGCForSlasher()
+            pcall(function()
+                for _, v in pairs(getgc(true)) do
+                    if type(v) == "function" and islclosure(v) then
+                        local ok, consts = pcall(debug.getconstants, v)
+                        if ok and type(consts) == "table" then
+                            local hasOffset, hasLinear, hasAction, hasTweenInfo = false, false, false, false
+                            local hasPursuit, hasWalkSpeed = false, false
+                            for _, c in pairs(consts) do
+                                if c == "Offset" then hasOffset = true end
+                                if c == "Linear" then hasLinear = true end
+                                if c == "action" then hasAction = true end
+                                if c == "TweenInfo" then hasTweenInfo = true end
+                                if c == "Pursuit" then hasPursuit = true end
+                                if c == "WalkSpeed" then hasWalkSpeed = true end
+                            end
+                            if hasOffset and hasLinear and hasAction and hasTweenInfo and not hasPursuit then
+                                toggleFunc = v
+                            end
+                            if hasPursuit and hasTweenInfo and hasAction and hasWalkSpeed then
+                                pursuitHandler = v
+                            end
+                        end
+                    end
+                    if toggleFunc and pursuitHandler then break end
+                end
+            end)
+        end
+
+        scanGCForSlasher()
+        local lastScan = os.clock()
+
+        while VD.KILLER_InfLakeMist or VD.KILLER_InfPursuit do
+            if not (toggleFunc and pursuitHandler) and (os.clock() - lastScan >= 2) then
+                scanGCForSlasher()
+                lastScan = os.clock()
+            end
+            if toggleFunc and VD.KILLER_InfLakeMist then
+                pcall(function()
+                    debug.setupvalue(toggleFunc, 6, false)
+                    debug.setupvalue(toggleFunc, 10, false)
+                end)
+            end
+            if pursuitHandler and VD.KILLER_InfPursuit then
+                pcall(function()
+                    debug.setupvalue(pursuitHandler, 5, false)
+                    debug.setupvalue(pursuitHandler, 6, false)
+                end)
+            end
+            task.wait(0.1)
+        end
+
+        getgenv().KYS_SlasherCooldownBypassThread = nil
+    end)
+end
+
+function KYS_StopSlasherCooldownBypass()
+    pcall(function()
+        local remotes = ReplicatedStorage:FindFirstChild("Remotes")
+        local jason = remotes and remotes:FindFirstChild("Killers") and remotes.Killers:FindFirstChild("Jason")
+        if jason then
+            if not VD.KILLER_InfLakeMist then
+                local lm = jason:FindFirstChild("LakeMist")
+                if lm and lm:IsA("RemoteEvent") then lm:FireServer(false) end
+            end
+            if not VD.KILLER_InfPursuit then
+                local ps = jason:FindFirstChild("Pursuit")
+                if ps and ps:IsA("RemoteEvent") then ps:FireServer(false) end
+            end
+        end
+    end)
+end
+
+function KYS_ToggleFakeAttack(enabled)
+    local active = enabled == true
+    States.KILLER_FakeAttack = active
+    VD.KILLER_FakeAttack = active
+    if not active then
+        if getgenv().KYS_FakeAttackThread then
+            pcall(function() task.cancel(getgenv().KYS_FakeAttackThread) end)
+            getgenv().KYS_FakeAttackThread = nil
+        end
+        return
+    end
+    if getgenv().KYS_FakeAttackThread then return end
+
+    getgenv().KYS_FakeAttackThread = task.spawn(function()
+        while VD.KILLER_FakeAttack do
+            local char = LocalPlayer.Character
+            local hum = char and char:FindFirstChildOfClass("Humanoid")
+            local animator = hum and hum:FindFirstChild("Animator")
+            local myRoot = char and char:FindFirstChild("HumanoidRootPart")
+
+            if animator and myRoot then
+                local near = false
+                for _, p in ipairs(Players:GetPlayers()) do
+                    if p ~= LocalPlayer and p.Team and p.Team.Name == "Survivors" then
+                        local r = p.Character and p.Character:FindFirstChild("HumanoidRootPart")
+                        if r and (myRoot.Position - r.Position).Magnitude <= 15 then
+                            near = true
+                            break
+                        end
+                    end
+                end
+                if near then
+                    pcall(function()
+                        local bait = Instance.new("Animation")
+                        bait.AnimationId = "rbxassetid://117042998468241"
+                        local track = animator:LoadAnimation(bait)
+                        track:Play()
+                        track:AdjustWeight(0)
+                        task.wait(0.05)
+                        track:Stop()
+                    end)
+                end
+            end
+            task.wait(0.3)
+        end
+        getgenv().KYS_FakeAttackThread = nil
+    end)
+end
+
+function KYS_StopCureFlaskLaser()
+    States.KILLER_FlaskLaser = false
+    VD.KILLER_FlaskLaser = false
+    if getgenv().KYS_CureFlaskLaserPart then
+        pcall(function() getgenv().KYS_CureFlaskLaserPart:Destroy() end)
+        getgenv().KYS_CureFlaskLaserPart = nil
+    end
+    if getgenv().KYS_CureFlaskLaserThread then
+        pcall(function() getgenv().KYS_CureFlaskLaserThread:Disconnect() end)
+        getgenv().KYS_CureFlaskLaserThread = nil
+    end
+end
+
+function KYS_UpdateCureFlaskLaser()
+    local char = LocalPlayer.Character
+    local hrp = char and char:FindFirstChild("HumanoidRootPart")
+    if not char or not hrp then return end
+
+    local hand = char:FindFirstChild("LeftHand") or char:FindFirstChild("Left Arm")
+    local originPos = hand and hand.Position or hrp.Position
+    local closest, minDst = nil, math.huge
+
+    for _, v in ipairs(Players:GetPlayers()) do
+        if v ~= LocalPlayer and v.Character then
+            local tRoot = v.Character:FindFirstChild("HumanoidRootPart")
+            if tRoot and not v.Character:GetAttribute("IsKiller") then
+                local dst = (tRoot.Position - hrp.Position).Magnitude
+                if dst < minDst then
+                    minDst = dst
+                    closest = tRoot
+                end
+            end
+        end
+    end
+
+    local actionActive = false
+    for _, child in ipairs(char:GetChildren()) do
+        if child:IsA("LocalScript") and child:GetAttribute("action") == true then
+            actionActive = true
+            break
+        end
+    end
+
+    if closest and actionActive then
+        local targetPos = closest.Position
+        local laser = getgenv().KYS_CureFlaskLaserPart
+        if not laser or not laser.Parent then
+            laser = Instance.new("Part")
+            laser.Name = "FlaskSilentAimLaser"
+            laser.Anchored = true
+            laser.CanCollide = false
+            laser.CanTouch = false
+            laser.CastShadow = false
+            laser.Material = Enum.Material.Neon
+            laser.Color = Color3.fromRGB(0, 100, 255)
+            laser.Parent = workspace
+            getgenv().KYS_CureFlaskLaserPart = laser
+        end
+        local dist = (targetPos - originPos).Magnitude
+        if dist > 0.1 then
+            laser.Size = Vector3.new(0.16, 0.16, dist)
+            laser.CFrame = CFrame.new((originPos + targetPos) / 2, targetPos)
+            laser.Transparency = 0
+        end
+    elseif getgenv().KYS_CureFlaskLaserPart then
+        getgenv().KYS_CureFlaskLaserPart.Transparency = 1
+    end
+end
+
+function KYS_StartCureFlaskLaser()
+    VD_SyncKillerBypassFlags()
+    if getgenv().KYS_CureFlaskLaserThread then return end
+    getgenv().KYS_CureFlaskLaserThread = RunService.RenderStepped:Connect(function()
+        if not VD.KILLER_FlaskLaser then
+            KYS_StopCureFlaskLaser()
+            return
+        end
+        pcall(KYS_UpdateCureFlaskLaser)
+    end)
+end
+
+function KYS_StartHiddenCooldownBypass()
+    VD_SyncKillerBypassFlags()
+    if getgenv().KYS_HiddenLeapBypassThread then return end
+    if not getgc or not debug or not debug.getinfo or not debug.getupvalues or not debug.setupvalue then return end
+
+    getgenv().KYS_HiddenLeapBypassThread = task.spawn(function()
+        local leapFunction, m2Function = nil, nil
+
+        local function scanGC()
+            pcall(function()
+                for _, v in pairs(getgc(true)) do
+                    if type(v) == "function" and islclosure(v) then
+                        local ok, info = pcall(debug.getinfo, v)
+                        if ok and info then
+                            if info.name == "tryActivate" then leapFunction = v
+                            elseif info.name == "playM2Animation" then m2Function = v end
+                        end
+                    end
+                    if leapFunction and m2Function then break end
+                end
+            end)
+        end
+
+        scanGC()
+        local lastScan = os.clock()
+
+        while VD.KILLER_BypassLeap do
+            if not (leapFunction and m2Function) and (os.clock() - lastScan >= 2) then
+                scanGC()
+                lastScan = os.clock()
+            end
+            if leapFunction then
+                pcall(function()
+                    for i, val in pairs(debug.getupvalues(leapFunction)) do
+                        if type(val) == "boolean" and val == true then
+                            debug.setupvalue(leapFunction, i, false)
+                        end
+                    end
+                end)
+            end
+            if m2Function then
+                pcall(function()
+                    for i, val in pairs(debug.getupvalues(m2Function)) do
+                        if type(val) == "boolean" and val == true then
+                            debug.setupvalue(m2Function, i, false)
+                        end
+                    end
+                end)
+            end
+            task.wait(0.1)
+        end
+
+        getgenv().KYS_HiddenLeapBypassThread = nil
+    end)
+end
+
+function KYS_StopHiddenCooldownBypass()
+    States.KILLER_BypassLeap = false
+    VD.KILLER_BypassLeap = false
+end
+
+local function VD_StopAllKillerBypass()
+    KYS_StopAbyssCooldownBypass()
+    KYS_StopJeffCooldownBypass()
+    KYS_StopSlasherCooldownBypass()
+    KYS_ToggleFakeAttack(false)
+    KYS_StopCureFlaskLaser()
+    KYS_StopHiddenCooldownBypass()
 end
 
 -- ============================================================
@@ -2232,6 +2634,8 @@ local RespawnConn = LocalPlayer.CharacterAdded:Connect(function()
     setupFakeParryBtn()
     GB_CreateButton()
     GB_UpdateButton()
+    if States.KILLER_InfFrenzy then KYS_StartJeffCooldownBypass() end
+    if States.KILLER_FlaskLaser then KYS_StartCureFlaskLaser() end
 end)
 
 local HotkeyConn = UserInputService.InputBegan:Connect(function(input, gp)
@@ -2609,6 +3013,7 @@ CloseBtn.MouseButton1Click:Connect(function()
     VD.AUTO_Attack = false
     VD.HITBOX_Enabled = false
     VD.KILLER_InfLunge = false
+    VD_StopAllKillerBypass()
     GenBypass.Enabled = false
     SyncFakeGenVisibility()
     SyncFakeParryVisibility()
@@ -3009,7 +3414,7 @@ Create("TextLabel", {
     Size = UDim2.new(1, -24, 0, 18),
     Position = UDim2.fromOffset(14, 38),
     BackgroundTransparency = 1,
-    Text = "ESP V2 + Bypass Gate + Killer Combat (Inf Lunge, Hitbox, Auto Attack).",
+    Text = "ESP V2 + Bypass Gate + Killer Combat + 4 Killer Bypass & Flask Laser.",
     TextColor3 = Theme.TextMuted,
     TextSize = 11,
     Font = Enum.Font.Gotham,
@@ -3206,6 +3611,47 @@ AddToggle(CombatSec, "Beat Killer", false, function(s) States.BeatKiller = s end
 local AbilSec = CreateAccordion(KillerPage, "Abilities & Map Control", false)
 AddDropdown(AbilSec, "Killer Ability", {"None", "Abyssal Burst", "Hidden Leap", "Jeff Frenzy", "Jason Lake Mist", "Myers Grab", "Fake Attack", "Custom Masked"}, "None", function(v) States.KillerAbility = v end, false)
 AddButton(AbilSec, "Trigger Ability", "Use", true, function() end)
+AddToggle(AbilSec, "Abyss Cooldown Bypass", false, function(s)
+    States.KILLER_BypassCooldown = s
+    VD.KILLER_BypassCooldown = s
+    if s then KYS_StartAbyssCooldownBypass() else KYS_StopAbyssCooldownBypass() end
+end)
+AddToggle(AbilSec, "Jeff Infinite Frenzy", false, function(s)
+    States.KILLER_InfFrenzy = s
+    VD.KILLER_InfFrenzy = s
+    if s then KYS_StartJeffCooldownBypass() else KYS_StopJeffCooldownBypass() end
+end)
+AddToggle(AbilSec, "Jason Lake Mist Bypass", false, function(s)
+    States.KILLER_InfLakeMist = s
+    VD.KILLER_InfLakeMist = s
+    if s or States.KILLER_InfPursuit then
+        KYS_StartSlasherCooldownBypass()
+    else
+        KYS_StopSlasherCooldownBypass()
+    end
+end)
+AddToggle(AbilSec, "Jason Pursuit Bypass", false, function(s)
+    States.KILLER_InfPursuit = s
+    VD.KILLER_InfPursuit = s
+    if s or States.KILLER_InfLakeMist then
+        KYS_StartSlasherCooldownBypass()
+    else
+        KYS_StopSlasherCooldownBypass()
+    end
+end)
+AddToggle(AbilSec, "Hidden Leap Bypass", false, function(s)
+    States.KILLER_BypassLeap = s
+    VD.KILLER_BypassLeap = s
+    if s then KYS_StartHiddenCooldownBypass() else KYS_StopHiddenCooldownBypass() end
+end)
+AddToggle(AbilSec, "Fake Attack (Bait Parry)", false, function(s)
+    KYS_ToggleFakeAttack(s)
+end)
+AddToggle(AbilSec, "Cure Flask Laser", false, function(s)
+    States.KILLER_FlaskLaser = s
+    VD.KILLER_FlaskLaser = s
+    if s then KYS_StartCureFlaskLaser() else KYS_StopCureFlaskLaser() end
+end)
 AddToggle(AbilSec, "Auto Hook", false, function(s) States.AutoHook = s end)
 AddToggle(AbilSec, "Destroy Pallets", false, function(s) States.DestroyPallets = s end)
 AddToggle(AbilSec, "Auto Kick Generator", false, function(s) States.AutoKickGen = s end)
@@ -3665,6 +4111,22 @@ table.insert(SurvivorConnections, RunService.Heartbeat:Connect(function()
     pcall(VD_UpdateInfiniteLunge)
     pcall(KYS_UpdateHitboxes)
     pcall(KYS_AutoAttack)
+    VD_SyncKillerBypassFlags()
+    if VD.KILLER_BypassCooldown and not getgenv().KYS_AbyssCooldownBypassConnection then
+        pcall(KYS_StartAbyssCooldownBypass)
+    end
+    if VD.KILLER_InfFrenzy and not getgenv().KYS_JeffCooldownBypassThread then
+        pcall(KYS_StartJeffCooldownBypass)
+    end
+    if (VD.KILLER_InfLakeMist or VD.KILLER_InfPursuit) and not getgenv().KYS_SlasherCooldownBypassThread then
+        pcall(KYS_StartSlasherCooldownBypass)
+    end
+    if VD.KILLER_BypassLeap and not getgenv().KYS_HiddenLeapBypassThread then
+        pcall(KYS_StartHiddenCooldownBypass)
+    end
+    if VD.KILLER_FlaskLaser and not getgenv().KYS_CureFlaskLaserThread then
+        pcall(KYS_StartCureFlaskLaser)
+    end
 end))
 
 -- ============================================================
