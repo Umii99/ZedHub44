@@ -8,24 +8,24 @@ local ParentGui = (gethui and gethui()) or game:GetService("CoreGui") or LocalPl
 local env = (getgenv and getgenv()) or _G
 
 if ParentGui:FindFirstChild("ZedHubTestUI") then
-    ParentGui.ZedHubTestUI:Destroy()
+	ParentGui.ZedHubTestUI:Destroy()
 end
 
 local State = {
-    BeatKiller = false,
-    Abyss = false,
-    Jeff = false,
-    Jason = false,
-    Hidden = false,
-    TargetDist = 3.5,
+	BeatKiller = false,
+	Abyss = false,
+	Jeff = false,
+	Jason = false,
+	Hidden = false,
+	TargetDist = 3.5,
 }
 
 local function GetRole(plr)
-    plr = plr or LocalPlayer
-    local tn = plr.Team and plr.Team.Name and plr.Team.Name:lower() or ""
-    if tn:find("killer") then return "Killer" end
-    if tn:find("spect") then return "Spectator" end
-    return "Survivor"
+	plr = plr or LocalPlayer
+	local tn = plr.Team and plr.Team.Name and plr.Team.Name:lower() or ""
+	if tn:find("killer") then return "Killer" end
+	if tn:find("spect") then return "Spectator" end
+	return "Survivor"
 end
 
 -- 1. UI dibuat di paling awal
@@ -34,14 +34,16 @@ ScreenGui.Name = "ZedHubTestUI"
 ScreenGui.ResetOnSpawn = false
 ScreenGui.IgnoreGuiInset = true
 ScreenGui.DisplayOrder = 9999
+ScreenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 ScreenGui.Parent = ParentGui
 
 local Main = Instance.new("Frame")
-Main.Size = UDim2.fromOffset(286, 290)
+Main.Size = UDim2.fromOffset(292, 296)
 Main.Position = UDim2.fromScale(0.5, 0.5)
 Main.AnchorPoint = Vector2.new(0.5, 0.5)
 Main.BackgroundColor3 = Color3.fromRGB(24, 12, 34)
-Main.BackgroundTransparency = 0.15
+Main.BackgroundTransparency = 0.12
+Main.ZIndex = 10
 Main.Parent = ScreenGui
 Instance.new("UICorner", Main).CornerRadius = UDim.new(0, 10)
 
@@ -50,7 +52,7 @@ Stroke.Color = Color3.fromRGB(168, 85, 247)
 Stroke.Thickness = 1.8
 
 local Title = Instance.new("TextLabel")
-Title.Size = UDim2.new(1, -44, 0, 32)
+Title.Size = UDim2.new(1, -48, 0, 32)
 Title.Position = UDim2.fromOffset(10, 0)
 Title.BackgroundTransparency = 1
 Title.Text = "ZedHub Test (Beat + 4 Bypass)"
@@ -58,310 +60,328 @@ Title.TextColor3 = Color3.new(1, 1, 1)
 Title.TextSize = 13
 Title.Font = Enum.Font.GothamBold
 Title.TextXAlignment = Enum.TextXAlignment.Left
+Title.ZIndex = 11
 Title.Parent = Main
 
 local MiniBtn = Instance.new("TextButton")
-MiniBtn.Size = UDim2.fromOffset(44, 44)
+MiniBtn.Size = UDim2.fromOffset(48, 48)
 MiniBtn.Position = UDim2.new(0, 16, 0.35, 0)
 MiniBtn.BackgroundColor3 = Color3.fromRGB(26, 10, 40)
 MiniBtn.Text = "Z"
 MiniBtn.TextColor3 = Color3.fromRGB(216, 140, 255)
-MiniBtn.TextSize = 22
+MiniBtn.TextSize = 24
 MiniBtn.Font = Enum.Font.SourceSerif
 MiniBtn.Visible = false
+MiniBtn.ZIndex = 20
 MiniBtn.Parent = ScreenGui
 Instance.new("UICorner", MiniBtn).CornerRadius = UDim.new(1, 0)
 
-local MinBtn = Instance.new("TextButton")
-MinBtn.Size = UDim2.fromOffset(30, 26)
-MinBtn.Position = UDim2.new(1, -36, 0, 3)
-MinBtn.BackgroundColor3 = Color3.fromRGB(52, 30, 70)
-MinBtn.Text = "-"
-MinBtn.TextColor3 = Color3.new(1, 1, 1)
-MinBtn.Font = Enum.Font.GothamBold
-MinBtn.Parent = Main
-Instance.new("UICorner", MinBtn).CornerRadius = UDim.new(0, 6)
+local CollapseBtn = Instance.new("TextButton")
+CollapseBtn.Size = UDim2.fromOffset(30, 26)
+CollapseBtn.Position = UDim2.new(1, -38, 0, 3)
+CollapseBtn.BackgroundColor3 = Color3.fromRGB(52, 30, 70)
+CollapseBtn.Text = "-"
+CollapseBtn.TextColor3 = Color3.new(1, 1, 1)
+CollapseBtn.Font = Enum.Font.GothamBold
+CollapseBtn.ZIndex = 12
+CollapseBtn.Parent = Main
+Instance.new("UICorner", CollapseBtn).CornerRadius = UDim.new(0, 6)
 
-MinBtn.MouseButton1Click:Connect(function()
-    Main.Visible = false
-    MiniBtn.Visible = true
+CollapseBtn.MouseButton1Click:Connect(function()
+	Main.Visible = false
+	MiniBtn.Visible = true
 end)
 MiniBtn.MouseButton1Click:Connect(function()
-    MiniBtn.Visible = false
-    Main.Visible = true
+	MiniBtn.Visible = false
+	Main.Visible = true
 end)
+
+local ListHolder = Instance.new("Frame")
+ListHolder.Size = UDim2.new(1, -20, 0, 224)
+ListHolder.Position = UDim2.fromOffset(10, 36)
+ListHolder.BackgroundTransparency = 1
+ListHolder.ZIndex = 11
+ListHolder.Parent = Main
+
+local layout = Instance.new("UIListLayout")
+layout.Padding = UDim.new(0, 6)
+layout.SortOrder = Enum.SortOrder.LayoutOrder
+layout.Parent = ListHolder
 
 local StatusLbl = Instance.new("TextLabel")
 StatusLbl.Size = UDim2.new(1, -20, 0, 22)
-StatusLbl.Position = UDim2.fromOffset(10, 262)
+StatusLbl.Position = UDim2.fromOffset(10, 266)
 StatusLbl.BackgroundTransparency = 1
 StatusLbl.Text = "Status: UI OK"
 StatusLbl.TextColor3 = Color3.fromRGB(216, 196, 232)
 StatusLbl.TextSize = 11
 StatusLbl.Font = Enum.Font.Gotham
 StatusLbl.TextXAlignment = Enum.TextXAlignment.Left
+StatusLbl.TextTruncate = Enum.TextTruncate.AtEnd
+StatusLbl.ZIndex = 11
 StatusLbl.Parent = Main
 
-local function MakeToggle(text, yPos, onChange)
-    local btn = Instance.new("TextButton")
-    btn.Size = UDim2.new(1, -20, 0, 34)
-    btn.Position = UDim2.fromOffset(10, yPos)
-    btn.BackgroundColor3 = Color3.fromRGB(52, 30, 70)
-    btn.Text = text .. ": OFF"
-    btn.TextColor3 = Color3.new(1, 1, 1)
-    btn.TextSize = 12
-    btn.Font = Enum.Font.GothamBold
-    btn.Parent = Main
-    Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 8)
+local function MakeToggle(text, order, onChange)
+	local btn = Instance.new("TextButton")
+	btn.Size = UDim2.new(1, 0, 0, 38)
+	btn.LayoutOrder = order
+	btn.BackgroundColor3 = Color3.fromRGB(52, 30, 70)
+	btn.Text = text .. ": OFF"
+	btn.TextColor3 = Color3.new(1, 1, 1)
+	btn.TextSize = 12
+	btn.Font = Enum.Font.GothamBold
+	btn.ZIndex = 12
+	btn.Parent = ListHolder
+	Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 8)
 
-    local active = false
-    btn.MouseButton1Click:Connect(function()
-        active = not active
-        btn.BackgroundColor3 = active and Color3.fromRGB(126, 34, 206) or Color3.fromRGB(52, 30, 70)
-        btn.Text = text .. (active and ": ON" or ": OFF")
-        onChange(active)
-    end)
+	local active = false
+	btn.MouseButton1Click:Connect(function()
+		active = not active
+		btn.BackgroundColor3 = active and Color3.fromRGB(126, 34, 206) or Color3.fromRGB(52, 30, 70)
+		btn.Text = text .. (active and ": ON" or ": OFF")
+		onChange(active)
+	end)
 end
 
 -- 2. Beat Killer
 local LastBeatTick = 0
 local function StepBeatKiller()
-    if not State.BeatKiller or GetRole(LocalPlayer) ~= "Killer" then return end
-    local now = os.clock()
-    if now - LastBeatTick < 0.25 then return end
-    LastBeatTick = now
+	if not State.BeatKiller or GetRole(LocalPlayer) ~= "Killer" then return end
+	local now = os.clock()
+	if now - LastBeatTick < 0.25 then return end
+	LastBeatTick = now
 
-    local myChar = LocalPlayer.Character
-    local myHRP = myChar and myChar:FindFirstChild("HumanoidRootPart")
-    if not myHRP then return end
+	local myChar = LocalPlayer.Character
+	local myHRP = myChar and myChar:FindFirstChild("HumanoidRootPart")
+	if not myHRP then return end
 
-    local bestRoot, bestDist = nil, math.huge
-    for _, plr in ipairs(Players:GetPlayers()) do
-        if plr ~= LocalPlayer and GetRole(plr) == "Survivor" and plr.Character then
-            local hum = plr.Character:FindFirstChildOfClass("Humanoid")
-            local root = plr.Character:FindFirstChild("HumanoidRootPart")
-            if hum and root and hum.MaxHealth > 0 and (hum.Health / hum.MaxHealth) > 0.25 then
-                local d = (root.Position - myHRP.Position).Magnitude
-                if d < bestDist then
-                    bestDist = d
-                    bestRoot = root
-                end
-            end
-        end
-    end
+	local bestRoot, bestDist = nil, math.huge
+	for _, plr in ipairs(Players:GetPlayers()) do
+		if plr ~= LocalPlayer and GetRole(plr) == "Survivor" and plr.Character then
+			local hum = plr.Character:FindFirstChildOfClass("Humanoid")
+			local root = plr.Character:FindFirstChild("HumanoidRootPart")
+			if hum and root and hum.MaxHealth > 0 and (hum.Health / hum.MaxHealth) > 0.25 then
+				local d = (root.Position - myHRP.Position).Magnitude
+				if d < bestDist then
+					bestDist = d
+					bestRoot = root
+				end
+			end
+		end
+	end
 
-    if bestRoot then
-        for _, part in ipairs(myChar:GetDescendants()) do
-            if part:IsA("BasePart") then part.CanCollide = false end
-        end
-        local dir = bestRoot.Position - myHRP.Position
-        local flatDir = Vector3.new(dir.X, 0, dir.Z)
-        if flatDir.Magnitude > 0.01 then flatDir = flatDir.Unit else flatDir = Vector3.new(0, 0, 1) end
-        myHRP.CFrame = CFrame.lookAt(bestRoot.Position - flatDir * State.TargetDist + Vector3.new(0, 1, 0), bestRoot.Position)
+	if bestRoot then
+		for _, part in ipairs(myChar:GetDescendants()) do
+			if part:IsA("BasePart") then part.CanCollide = false end
+		end
+		local dir = bestRoot.Position - myHRP.Position
+		local flatDir = Vector3.new(dir.X, 0, dir.Z)
+		if flatDir.Magnitude > 0.01 then flatDir = flatDir.Unit else flatDir = Vector3.new(0, 0, 1) end
+		myHRP.CFrame = CFrame.lookAt(bestRoot.Position - flatDir * State.TargetDist + Vector3.new(0, 1, 0), bestRoot.Position)
 
-        local ba = ReplicatedStorage:FindFirstChild("Remotes")
-            and ReplicatedStorage.Remotes:FindFirstChild("Attacks")
-            and ReplicatedStorage.Remotes.Attacks:FindFirstChild("BasicAttack")
-        if ba and ba:IsA("RemoteEvent") then
-            pcall(function() ba:FireServer(false) end)
-        end
-    end
+		local ba = ReplicatedStorage:FindFirstChild("Remotes")
+			and ReplicatedStorage.Remotes:FindFirstChild("Attacks")
+			and ReplicatedStorage.Remotes.Attacks:FindFirstChild("BasicAttack")
+		if ba and ba:IsA("RemoteEvent") then
+			pcall(function() ba:FireServer(false) end)
+		end
+	end
 end
 
 -- 3. 4 Bypass spesifik per-killer (lazy + pcall)
 local function CanGC()
-    return type(getgc) == "function" and type(islclosure) == "function" and type(debug) == "table"
+	return type(getgc) == "function" and type(islclosure) == "function" and type(debug) == "table"
 end
 
 local function SetAbyss(enabled)
-    State.Abyss = enabled
-    if not enabled then
-        if env.KYS_AbyssConn then env.KYS_AbyssConn:Disconnect(); env.KYS_AbyssConn = nil end
-        return
-    end
-    task.defer(function()
-        local ok, err = pcall(function()
-            if CanGC() and debug.getconstants and debug.getupvalues and debug.setupvalue and not env.KYS_CorruptFunc then
-                for _, v in pairs(getgc(true)) do
-                    if type(v) == "function" and islclosure(v) then
-                        local okC, consts = pcall(debug.getconstants, v)
-                        if okC and type(consts) == "table" and table.find(consts, "corrupt") and table.find(consts, "Immobile") then
-                            env.KYS_CorruptFunc = v
-                            break
-                        end
-                    end
-                end
-            end
-            if env.KYS_AbyssConn then env.KYS_AbyssConn:Disconnect() end
-            env.KYS_AbyssConn = RunService.Heartbeat:Connect(function()
-                if not State.Abyss or not env.KYS_CorruptFunc then return end
-                pcall(function()
-                    for idx, val in pairs(debug.getupvalues(env.KYS_CorruptFunc)) do
-                        if type(val) == "boolean" and val == false then
-                            debug.setupvalue(env.KYS_CorruptFunc, idx, true)
-                        end
-                    end
-                end)
-            end)
-        end)
-        StatusLbl.Text = ok and ("Abyss: " .. (env.KYS_CorruptFunc and "HOOKED" or "NO FUNC")) or ("Abyss err: " .. tostring(err))
-    end)
+	State.Abyss = enabled
+	if not enabled then
+		if env.KYS_AbyssConn then env.KYS_AbyssConn:Disconnect(); env.KYS_AbyssConn = nil end
+		return
+	end
+	task.defer(function()
+		local ok, err = pcall(function()
+			if CanGC() and debug.getconstants and debug.getupvalues and debug.setupvalue and not env.KYS_CorruptFunc then
+				for _, v in pairs(getgc(true)) do
+					if type(v) == "function" and islclosure(v) then
+						local okC, consts = pcall(debug.getconstants, v)
+						if okC and type(consts) == "table" and table.find(consts, "corrupt") and table.find(consts, "Immobile") then
+							env.KYS_CorruptFunc = v
+							break
+						end
+					end
+				end
+			end
+			if env.KYS_AbyssConn then env.KYS_AbyssConn:Disconnect() end
+			env.KYS_AbyssConn = RunService.Heartbeat:Connect(function()
+				if not State.Abyss or not env.KYS_CorruptFunc then return end
+				pcall(function()
+					for idx, val in pairs(debug.getupvalues(env.KYS_CorruptFunc)) do
+						if type(val) == "boolean" and val == false then
+							debug.setupvalue(env.KYS_CorruptFunc, idx, true)
+						end
+					end
+				end)
+			end)
+		end)
+		StatusLbl.Text = ok and ("Abyss: " .. (env.KYS_CorruptFunc and "HOOKED" or "NO FUNC")) or ("Abyss err: " .. tostring(err))
+	end)
 end
 
 local function SetJeff(enabled)
-    State.Jeff = enabled
-    if not enabled then
-        pcall(function()
-            local char = LocalPlayer.Character
-            if char and char:GetAttribute("Frenzy") == true then
-                char:SetAttribute("Frenzy", false)
-                local deact = ReplicatedStorage:FindFirstChild("Remotes")
-                    and ReplicatedStorage.Remotes:FindFirstChild("Killers")
-                    and ReplicatedStorage.Remotes.Killers:FindFirstChild("Killer")
-                    and ReplicatedStorage.Remotes.Killers.Killer:FindFirstChild("Deactivatefromclient")
-                if deact and deact:IsA("RemoteEvent") then deact:FireServer() end
-            end
-        end)
-        return
-    end
-    task.spawn(function()
-        while State.Jeff do
-            pcall(function()
-                local char = LocalPlayer.Character
-                if char and char:GetAttribute("Frenzy") ~= true then
-                    char:SetAttribute("Frenzy", true)
-                end
-            end)
-            task.wait(0.1)
-        end
-    end)
-    StatusLbl.Text = "Status: Jeff ON"
+	State.Jeff = enabled
+	if not enabled then
+		pcall(function()
+			local char = LocalPlayer.Character
+			if char and char:GetAttribute("Frenzy") == true then
+				char:SetAttribute("Frenzy", false)
+				local deact = ReplicatedStorage:FindFirstChild("Remotes")
+					and ReplicatedStorage.Remotes:FindFirstChild("Killers")
+					and ReplicatedStorage.Remotes.Killers:FindFirstChild("Killer")
+					and ReplicatedStorage.Remotes.Killers.Killer:FindFirstChild("Deactivatefromclient")
+				if deact and deact:IsA("RemoteEvent") then deact:FireServer() end
+			end
+		end)
+		return
+	end
+	task.spawn(function()
+		while State.Jeff do
+			pcall(function()
+				local char = LocalPlayer.Character
+				if char and char:GetAttribute("Frenzy") ~= true then
+					char:SetAttribute("Frenzy", true)
+				end
+			end)
+			task.wait(0.1)
+		end
+	end)
+	StatusLbl.Text = "Status: Jeff ON"
 end
 
 local function SetJason(enabled)
-    State.Jason = enabled
-    if not enabled then
-        pcall(function()
-            local jason = ReplicatedStorage:FindFirstChild("Remotes")
-                and ReplicatedStorage.Remotes:FindFirstChild("Killers")
-                and ReplicatedStorage.Remotes.Killers:FindFirstChild("Jason")
-            if jason then
-                local lm = jason:FindFirstChild("LakeMist")
-                local ps = jason:FindFirstChild("Pursuit")
-                if lm and lm:IsA("RemoteEvent") then lm:FireServer(false) end
-                if ps and ps:IsA("RemoteEvent") then ps:FireServer(false) end
-            end
-        end)
-        return
-    end
-    task.spawn(function()
-        local toggleFunc, pursuitFunc
-        local ok, err = pcall(function()
-            if CanGC() and debug.getconstants and debug.setupvalue then
-                for _, v in pairs(getgc(true)) do
-                    if type(v) == "function" and islclosure(v) then
-                        local okC, consts = pcall(debug.getconstants, v)
-                        if okC and type(consts) == "table" then
-                            local o, l, a, t, p, w = false, false, false, false, false, false
-                            for _, c in pairs(consts) do
-                                if c == "Offset" then o = true
-                                elseif c == "Linear" then l = true
-                                elseif c == "action" then a = true
-                                elseif c == "TweenInfo" then t = true
-                                elseif c == "Pursuit" then p = true
-                                elseif c == "WalkSpeed" then w = true end
-                            end
-                            if o and l and a and t and not p then toggleFunc = v end
-                            if p and t and a and w then pursuitFunc = v end
-                        end
-                        if toggleFunc and pursuitFunc then break end
-                    end
-                end
-            end
-        end)
-        StatusLbl.Text = ok and ("Jason: T=" .. tostring(toggleFunc ~= nil) .. " P=" .. tostring(pursuitFunc ~= nil)) or ("Jason err: " .. tostring(err))
+	State.Jason = enabled
+	if not enabled then
+		pcall(function()
+			local jason = ReplicatedStorage:FindFirstChild("Remotes")
+				and ReplicatedStorage.Remotes:FindFirstChild("Killers")
+				and ReplicatedStorage.Remotes.Killers:FindFirstChild("Jason")
+			if jason then
+				local lm = jason:FindFirstChild("LakeMist")
+				local ps = jason:FindFirstChild("Pursuit")
+				if lm and lm:IsA("RemoteEvent") then lm:FireServer(false) end
+				if ps and ps:IsA("RemoteEvent") then ps:FireServer(false) end
+			end
+		end)
+		return
+	end
+	task.spawn(function()
+		local toggleFunc, pursuitFunc
+		local ok, err = pcall(function()
+			if CanGC() and debug.getconstants and debug.setupvalue then
+				for _, v in pairs(getgc(true)) do
+					if type(v) == "function" and islclosure(v) then
+						local okC, consts = pcall(debug.getconstants, v)
+						if okC and type(consts) == "table" then
+							local o, l, a, t, p, w = false, false, false, false, false, false
+							for _, c in pairs(consts) do
+								if c == "Offset" then o = true
+								elseif c == "Linear" then l = true
+								elseif c == "action" then a = true
+								elseif c == "TweenInfo" then t = true
+								elseif c == "Pursuit" then p = true
+								elseif c == "WalkSpeed" then w = true end
+							end
+							if o and l and a and t and not p then toggleFunc = v end
+							if p and t and a and w then pursuitFunc = v end
+						end
+						if toggleFunc and pursuitFunc then break end
+					end
+				end
+			end
+		end)
+		StatusLbl.Text = ok and ("Jason: T=" .. tostring(toggleFunc ~= nil) .. " P=" .. tostring(pursuitFunc ~= nil)) or ("Jason err: " .. tostring(err))
 
-        while State.Jason do
-            if toggleFunc then
-                pcall(function()
-                    debug.setupvalue(toggleFunc, 6, false)
-                    debug.setupvalue(toggleFunc, 10, false)
-                end)
-            end
-            if pursuitFunc then
-                pcall(function()
-                    debug.setupvalue(pursuitFunc, 5, false)
-                    debug.setupvalue(pursuitFunc, 6, false)
-                end)
-            end
-            task.wait(0.15)
-        end
-    end)
+		while State.Jason do
+			if toggleFunc then
+				pcall(function()
+					debug.setupvalue(toggleFunc, 6, false)
+					debug.setupvalue(toggleFunc, 10, false)
+				end)
+			end
+			if pursuitFunc then
+				pcall(function()
+					debug.setupvalue(pursuitFunc, 5, false)
+					debug.setupvalue(pursuitFunc, 6, false)
+				end)
+			end
+			task.wait(0.15)
+		end
+	end)
 end
 
 local function SetHidden(enabled)
-    State.Hidden = enabled
-    if not enabled then return end
-    task.spawn(function()
-        local leapFn, m2Fn
-        local ok, err = pcall(function()
-            if CanGC() and debug.getinfo and debug.getupvalues and debug.setupvalue then
-                for _, v in pairs(getgc(true)) do
-                    if type(v) == "function" and islclosure(v) then
-                        local okI, info = pcall(debug.getinfo, v)
-                        if okI and info then
-                            if info.name == "tryActivate" then leapFn = v
-                            elseif info.name == "playM2Animation" then m2Fn = v end
-                        end
-                        if leapFn and m2Fn then break end
-                    end
-                end
-            end
-        end)
-        StatusLbl.Text = ok and ("Hidden: L=" .. tostring(leapFn ~= nil) .. " M2=" .. tostring(m2Fn ~= nil)) or ("Hidden err: " .. tostring(err))
+	State.Hidden = enabled
+	if not enabled then return end
+	task.spawn(function()
+		local leapFn, m2Fn
+		local ok, err = pcall(function()
+			if CanGC() and debug.getinfo and debug.getupvalues and debug.setupvalue then
+				for _, v in pairs(getgc(true)) do
+					if type(v) == "function" and islclosure(v) then
+						local okI, info = pcall(debug.getinfo, v)
+						if okI and info then
+							if info.name == "tryActivate" then leapFn = v
+							elseif info.name == "playM2Animation" then m2Fn = v end
+						end
+						if leapFn and m2Fn then break end
+					end
+				end
+			end
+		end)
+		StatusLbl.Text = ok and ("Hidden: L=" .. tostring(leapFn ~= nil) .. " M2=" .. tostring(m2Fn ~= nil)) or ("Hidden err: " .. tostring(err))
 
-        while State.Hidden do
-            for _, fn in ipairs({ leapFn, m2Fn }) do
-                if fn then
-                    pcall(function()
-                        for i, val in pairs(debug.getupvalues(fn)) do
-                            if type(val) == "boolean" and val == true then
-                                debug.setupvalue(fn, i, false)
-                            end
-                        end
-                    end)
-                end
-            end
-            task.wait(0.15)
-        end
-    end)
+		while State.Hidden do
+			for _, fn in ipairs({ leapFn, m2Fn }) do
+				if fn then
+					pcall(function()
+						for i, val in pairs(debug.getupvalues(fn)) do
+							if type(val) == "boolean" and val == true then
+								debug.setupvalue(fn, i, false)
+							end
+						end
+					end)
+				end
+			end
+			task.wait(0.15)
+		end
+	end)
 end
 
-MakeToggle("Beat Killer", 38, function(v) State.BeatKiller = v; StatusLbl.Text = "BeatKiller: " .. tostring(v) end)
-MakeToggle("Bypass Abyss", 78, SetAbyss)
-MakeToggle("Bypass Jeff", 118, SetJeff)
-MakeToggle("Bypass Jason", 158, SetJason)
-MakeToggle("Bypass Hidden", 198, SetHidden)
+MakeToggle("Beat Killer", 1, function(v) State.BeatKiller = v; StatusLbl.Text = "BeatKiller: " .. tostring(v) end)
+MakeToggle("Bypass Abyss", 2, SetAbyss)
+MakeToggle("Bypass Jeff", 3, SetJeff)
+MakeToggle("Bypass Jason", 4, SetJason)
+MakeToggle("Bypass Hidden", 5, SetHidden)
 
 local dragging, dragStart, startPos
 Main.InputBegan:Connect(function(input)
-    if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-        dragging = true; dragStart = input.Position; startPos = Main.Position
-    end
+	if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+		dragging = true; dragStart = input.Position; startPos = Main.Position
+	end
 end)
 UserInputService.InputChanged:Connect(function(input)
-    if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
-        local d = input.Position - dragStart
-        Main.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + d.X, startPos.Y.Scale, startPos.Y.Offset + d.Y)
-    end
+	if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+		local d = input.Position - dragStart
+		Main.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + d.X, startPos.Y.Scale, startPos.Y.Offset + d.Y)
+	end
 end)
 UserInputService.InputEnded:Connect(function(input)
-    if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then dragging = false end
+	if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then dragging = false end
 end)
 
 RunService.Heartbeat:Connect(function()
-    if State.BeatKiller then
-        local ok, err = pcall(StepBeatKiller)
-        if not ok then StatusLbl.Text = "Beat err: " .. tostring(err) end
-    end
+	if State.BeatKiller then
+		local ok, err = pcall(StepBeatKiller)
+		if not ok then StatusLbl.Text = "Beat err: " .. tostring(err) end
+	end
 end)
