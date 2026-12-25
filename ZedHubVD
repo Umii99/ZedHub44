@@ -1,5 +1,5 @@
 --[[
-    ZedHub UI - Violence District (Full Fixed - Gate, GenBypass, Jason Retrigger, Beat Killer, Select Mask, UI Boot)
+    ZedHub UI - Violence District (Full Fixed - Gate, GenBypass, Jason Retrigger, UI Boot)
     Theme: Purple Dahlia Transparent (Glass) + Animated Rainbow Border
     Side Pop-up Dropdown (Click Outside to Close) + Floating Serif "Z" Minimize Button
     Mobile Delta Ready + ESP V2 + Pallet Fix + Hook Counter + No Fog + Fullbright + Weather Themes + Auto Parry + Swift Vault + Auto Skillcheck + Pallet Reflex Stun + Camera Engine
@@ -147,7 +147,6 @@ local States = {
     AutoHook = false, DestroyPallets = false,
     AutoKickGen = false, BlockAllVaults = false, AntiBlind = false,
     RemovePalletWrong = false, NoSlowdown = false, BeatKiller = false,
-    SelectedMask = "None",
     TargetLock = false, KillerAbility = "None",
 
     -- Aim
@@ -182,8 +181,6 @@ local VD = {
     AUTO_AttackRange = 12,
     HITBOX_Enabled = false,
     HITBOX_Size = 10,
-    BeatKiller = false,
-    _BeatKillerLastTick = 0,
     _KystBypassGate = 0,
     _LastFinishPos = nil,
     _BeatSurvivorDone = false,
@@ -219,139 +216,6 @@ local function GetLocalRoot()
 end
 
 -- ============================================================
--- SELECT MASK & BEAT KILLER LOGIC
--- ============================================================
-local MaskCatalog = {
-    ["Classic Mask"] = { Attr = "ClassicMask", Color = Color3.fromRGB(235, 235, 245) },
-    ["Oni Mask"]     = { Attr = "OniMask",     Color = Color3.fromRGB(220, 38, 38) },
-    ["Skull Mask"]   = { Attr = "SkullMask",   Color = Color3.fromRGB(226, 232, 240) },
-    ["Phantom Mask"] = { Attr = "PhantomMask", Color = Color3.fromRGB(168, 85, 247) },
-    ["Dahlia Mask"]  = { Attr = "DahliaMask",  Color = Color3.fromRGB(192, 132, 252) },
-}
-local MaskOptionList = { "None", "Random", "Classic Mask", "Oni Mask", "Skull Mask", "Phantom Mask", "Dahlia Mask" }
-
-function KYS_ApplyCustomMasked(maskName)
-    local chosen = maskName or States.SelectedMask or "None"
-    if chosen == "Random" then
-        local keys = { "Classic Mask", "Oni Mask", "Skull Mask", "Phantom Mask", "Dahlia Mask" }
-        chosen = keys[math.random(1, #keys)]
-    end
-    States.SelectedMask = chosen
-
-    local char = LocalPlayer.Character
-    if not char then return end
-
-    pcall(function()
-        char:SetAttribute("CustomMask", chosen)
-        char:SetAttribute("SelectedMask", chosen)
-    end)
-
-    local info = MaskCatalog[chosen]
-    local remotes = ReplicatedStorage:FindFirstChild("Remotes")
-    local killers = remotes and remotes:FindFirstChild("Killers")
-    if killers then
-        for _, desc in ipairs(killers:GetDescendants()) do
-            if desc:IsA("RemoteEvent") and (desc.Name:lower():find("mask") or desc.Name:lower():find("cosmetic") or desc.Name:lower():find("skin")) then
-                pcall(function() desc:FireServer(chosen) end)
-            end
-        end
-    end
-
-    local head = char:FindFirstChild("Head")
-    if head then
-        local oldTag = head:FindFirstChild("ZedHub_MaskBadge")
-        if oldTag then oldTag:Destroy() end
-        if chosen ~= "None" and info then
-            local part = Instance.new("Part")
-            part.Name = "ZedHub_MaskBadge"
-            part.Size = Vector3.new(0.85, 0.85, 0.25)
-            part.Material = Enum.Material.Neon
-            part.Color = info.Color
-            part.CanCollide = false
-            part.Massless = true
-            part.CFrame = head.CFrame * CFrame.new(0, 0.05, -0.58)
-            local weld = Instance.new("WeldConstraint")
-            weld.Part0 = head
-            weld.Part1 = part
-            weld.Parent = part
-            part.Parent = char
-        end
-    end
-end
-
-local function VD_FindNearestKiller()
-    local root = GetLocalRoot()
-    if not root then return nil, nil, math.huge end
-
-    local bestPlr, bestRoot, bestDist = nil, nil, math.huge
-    for _, plr in ipairs(Players:GetPlayers()) do
-        if plr ~= LocalPlayer and GetRole(plr) == "Killer" and plr.Character then
-            local kRoot = plr.Character:FindFirstChild("HumanoidRootPart")
-            local kHum = plr.Character:FindFirstChildOfClass("Humanoid")
-            if kRoot and (not kHum or kHum.Health > 0) then
-                local d = (kRoot.Position - root.Position).Magnitude
-                if d < bestDist then
-                    bestDist = d
-                    bestPlr = plr
-                    bestRoot = kRoot
-                end
-            end
-        end
-    end
-    return bestPlr, bestRoot, bestDist
-end
-
-function VD_RunBeatKiller()
-    local now = os.clock()
-    if now - (VD._BeatKillerLastTick or 0) < 0.28 then return end
-    VD._BeatKillerLastTick = now
-
-    local char = LocalPlayer.Character
-    local root = char and char:FindFirstChild("HumanoidRootPart")
-    if not char or not root then return end
-
-    local _, kRoot, dist = VD_FindNearestKiller()
-    if not kRoot then return end
-
-    pcall(function()
-        for _, part in ipairs(char:GetDescendants()) do
-            if part:IsA("BasePart") then
-                part.CanCollide = false
-            end
-        end
-        root.AssemblyLinearVelocity = Vector3.zero
-        local targetPos = kRoot.Position - (kRoot.CFrame.LookVector * 3.2) + Vector3.new(0, 0.5, 0)
-        root.CFrame = CFrame.new(targetPos, kRoot.Position)
-    end)
-
-    -- Coba trigger parry/stun/attack remote jika tersedia
-    local parryRemote = GetParryRemote and GetParryRemote() or nil
-    if parryRemote and dist <= 12 then
-        pcall(function() parryRemote:FireServer() end)
-    end
-
-    pcall(function()
-        local remotes = ReplicatedStorage:FindFirstChild("Remotes")
-        local items = remotes and remotes:FindFirstChild("Items")
-        if items then
-            for _, ev in ipairs(items:GetDescendants()) do
-                if ev:IsA("RemoteEvent") then
-                    local n = ev.Name:lower()
-                    if n:find("stun") or n:find("blind") or n:find("flash") or n:find("parry") then
-                        pcall(function() ev:FireServer(kRoot.Parent) end)
-                    end
-                end
-            end
-        end
-    end)
-
-    if firetouchinterest then
-        pcall(function() firetouchinterest(root, kRoot, 0) end)
-        pcall(function() firetouchinterest(root, kRoot, 1) end)
-    end
-end
-
--- ============================================================
 -- 4 KILLER COOLDOWN BYPASSES + FAKE ATTACK + CURE FLASK LASER
 -- ============================================================
 getgenv().KYS_AbyssCooldownBypassConnection = nil
@@ -371,7 +235,6 @@ local function VD_SyncKillerBypassFlags()
     VD.KILLER_BypassLeap = States.KILLER_BypassLeap == true
     VD.KILLER_FakeAttack = States.KILLER_FakeAttack == true
     VD.KILLER_FlaskLaser = States.KILLER_FlaskLaser == true
-    VD.BeatKiller = States.BeatKiller == true
 end
 
 local function KYS_PatchBoolUpvalues(fn, fallbackIndices, targetBool)
@@ -1552,7 +1415,7 @@ local function IsSpectatorRole()
     return t:find("spect") ~= nil
 end
 
-function GetParryRemote()
+local function GetParryRemote()
     local ok, remote = pcall(function()
         local remotes = ReplicatedStorage:FindFirstChild("Remotes")
         local items = remotes and remotes:FindFirstChild("Items")
@@ -2824,9 +2687,6 @@ local RespawnConn = LocalPlayer.CharacterAdded:Connect(function()
     SafeInitHelper("setupFakeParryBtn", setupFakeParryBtn)
     SafeInitHelper("GB_CreateButton", GB_CreateButton)
     SafeInitHelper("GB_UpdateButton", GB_UpdateButton)
-    if States.SelectedMask and States.SelectedMask ~= "None" then
-        KYS_ApplyCustomMasked(States.SelectedMask)
-    end
     if States.KILLER_InfFrenzy then KYS_StartJeffCooldownBypass() end
     if States.KILLER_FlaskLaser then KYS_StartCureFlaskLaser() end
 end)
@@ -3200,14 +3060,12 @@ CloseBtn.MouseButton1Click:Connect(function()
     States.AUTO_Attack = false
     States.HITBOX_Enabled = false
     States.KILLER_InfLunge = false
-    States.BeatKiller = false
     VD.BypassGate = false
     VD.SURV_FirstPerson = false
     VD.SURV_FleeKiller = false
     VD.AUTO_Attack = false
     VD.HITBOX_Enabled = false
     VD.KILLER_InfLunge = false
-    VD.BeatKiller = false
     VD_StopAllKillerBypass()
     GenBypass.Enabled = false
     SyncFakeGenVisibility()
@@ -3609,7 +3467,7 @@ Create("TextLabel", {
     Size = UDim2.new(1, -24, 0, 18),
     Position = UDim2.fromOffset(14, 38),
     BackgroundTransparency = 1,
-    Text = "ESP V2 + Bypass Gate + Beat Killer + Select Mask + Jason Retrigger.",
+    Text = "ESP V2 + Bypass Gate + Killer Combat + Jason Retrigger & Flask Laser.",
     TextColor3 = Theme.TextMuted,
     TextSize = 11,
     Font = Enum.Font.Gotham,
@@ -3803,34 +3661,11 @@ AddToggle(CombatSec, "Infinite Lunge", false, function(s)
     pcall(VD_UpdateInfiniteLunge)
 end)
 AddToggle(CombatSec, "Target Lock", false, function(s) States.TargetLock = s end)
-AddToggle(CombatSec, "Beat Killer", false, function(s)
-    States.BeatKiller = s
-    VD.BeatKiller = s
-    if s then pcall(VD_RunBeatKiller) end
-end)
-AddButton(CombatSec, "Beat Killer Now", "Engage", true, function()
-    pcall(VD_RunBeatKiller)
-end)
+AddToggle(CombatSec, "Beat Killer", false, function(s) States.BeatKiller = s end)
 
 local AbilSec = CreateAccordion(KillerPage, "Abilities & Map Control", false)
-AddDropdown(AbilSec, "Killer Ability", {"None", "Abyssal Burst", "Hidden Leap", "Jeff Frenzy", "Jason Lake Mist", "Myers Grab", "Fake Attack", "Custom Masked"}, "None", function(v)
-    States.KillerAbility = v
-    if v == "Custom Masked" then
-        pcall(KYS_ApplyCustomMasked, States.SelectedMask)
-    end
-end, false)
-AddDropdown(AbilSec, "Select Mask", MaskOptionList, "None", function(v)
-    States.SelectedMask = v
-    pcall(KYS_ApplyCustomMasked, v)
-end, false)
-AddButton(AbilSec, "Apply Selected Mask", "Equip", false, function()
-    pcall(KYS_ApplyCustomMasked, States.SelectedMask)
-end)
-AddButton(AbilSec, "Trigger Ability", "Use", true, function()
-    if States.KillerAbility == "Custom Masked" then
-        pcall(KYS_ApplyCustomMasked, States.SelectedMask)
-    end
-end)
+AddDropdown(AbilSec, "Killer Ability", {"None", "Abyssal Burst", "Hidden Leap", "Jeff Frenzy", "Jason Lake Mist", "Myers Grab", "Fake Attack", "Custom Masked"}, "None", function(v) States.KillerAbility = v end, false)
+AddButton(AbilSec, "Trigger Ability", "Use", true, function() end)
 AddToggle(AbilSec, "Abyss Cooldown Bypass", false, function(s)
     States.KILLER_BypassCooldown = s
     VD.KILLER_BypassCooldown = s
@@ -4327,14 +4162,11 @@ table.insert(SurvivorConnections, RunService.Heartbeat:Connect(function()
 
     CheckPalletReflex()
 
-    -- Killer Combat Loop
+    -- Killer Combat Loop (Beat Killer ditahan dulu sesuai permintaan)
     pcall(VD_UpdateInfiniteLunge)
     pcall(KYS_UpdateHitboxes)
     pcall(KYS_AutoAttack)
     VD_SyncKillerBypassFlags()
-    if VD.BeatKiller then
-        pcall(VD_RunBeatKiller)
-    end
     if VD.KILLER_BypassCooldown and not getgenv().KYS_AbyssCooldownBypassConnection then
         pcall(KYS_StartAbyssCooldownBypass)
     end
