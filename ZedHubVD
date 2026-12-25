@@ -1,5 +1,5 @@
 --[[
-    ZedHub UI - Violence District (Full Fixed - Gate, GenBypass, Jason Retrigger, UI Boot, Selected Mask, Beat Killer)
+    ZedHub UI - Violence District (Safe Boot Patch - Beat Killer Held, Selected Mask Active)
     Theme: Purple Dahlia Transparent (Glass) + Animated Rainbow Border
     Side Pop-up Dropdown (Click Outside to Close) + Floating Serif "Z" Minimize Button
     Mobile Delta Ready + ESP V2 + Pallet Fix + Hook Counter + No Fog + Fullbright + Weather Themes + Auto Parry + Swift Vault + Auto Skillcheck + Pallet Reflex Stun + Camera Engine
@@ -2974,6 +2974,12 @@ local MainFrame = Create("Frame", {
 Corner(MainFrame, 12)
 AddRainbowBorder(MainFrame, 2)
 
+-- Paksa tampil aman (tidak mengubah ParentGui)
+ScreenGui.Enabled = true
+ScreenGui.DisplayOrder = 50
+MainFrame.Visible = true
+MiniContainer.Visible = false
+
 local Topbar = Create("Frame", {
     Size = UDim2.new(1, 0, 0, 42),
     BackgroundColor3 = Theme.BgSidebar,
@@ -4328,11 +4334,11 @@ table.insert(SurvivorConnections, RunService.Heartbeat:Connect(function()
 
     CheckPalletReflex()
 
-    -- Killer Combat Loop
+    -- Killer Combat Loop (Beat Killer ditahan dulu sampai UI & loop stabil)
     pcall(VD_UpdateInfiniteLunge)
     pcall(KYS_UpdateHitboxes)
     pcall(KYS_AutoAttack)
-    if States.BeatKiller then
+    if false and States.BeatKiller then
         pcall(KYS_BeatGameKiller)
     elseif VD._KillerTarget ~= nil then
         VD._KillerTarget = nil
