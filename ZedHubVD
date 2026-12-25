@@ -1,5 +1,5 @@
 --[[
-    ZedHub UI - Violence District (Full Fixed - Gate, GenBypass, Jason Retrigger, UI Boot)
+    ZedHub UI - Violence District (Full Fixed - Gate, GenBypass, Jason Retrigger, UI Boot, Selected Mask, Beat Killer)
     Theme: Purple Dahlia Transparent (Glass) + Animated Rainbow Border
     Side Pop-up Dropdown (Click Outside to Close) + Floating Serif "Z" Minimize Button
     Mobile Delta Ready + ESP V2 + Pallet Fix + Hook Counter + No Fog + Fullbright + Weather Themes + Auto Parry + Swift Vault + Auto Skillcheck + Pallet Reflex Stun + Camera Engine
@@ -148,6 +148,7 @@ local States = {
     AutoKickGen = false, BlockAllVaults = false, AntiBlind = false,
     RemovePalletWrong = false, NoSlowdown = false, BeatKiller = false,
     TargetLock = false, KillerAbility = "None",
+    CustomMasked = "Richard",
 
     -- Aim
     Aimbot = false, AimFOV = 120, AimSmooth = 0.2, AimVisCheck = true, AimPrediction = false,
@@ -177,6 +178,9 @@ local VD = {
     KILLER_BypassLeap = false,
     KILLER_FakeAttack = false,
     KILLER_FlaskLaser = false,
+    KILLER_CustomMasked = "Richard",
+    BEAT_Killer = false,
+    _KillerTarget = nil,
     AUTO_Attack = false,
     AUTO_AttackRange = 12,
     HITBOX_Enabled = false,
@@ -213,6 +217,148 @@ end
 local function GetLocalRoot()
     local char = LocalPlayer.Character
     return char and char:FindFirstChild("HumanoidRootPart")
+end
+
+-- ============================================================
+-- CUSTOM MASKED KILLER & BEAT KILLER LOGIC
+-- ============================================================
+local customMaskedMasks = { "Richard", "Tony", "Aubrey", "Dennis", "Graham", "Rasmus" }
+
+function KYS_ApplyCustomMasked(maskName)
+    local selectedMask = maskName or VD.KILLER_CustomMasked or States.CustomMasked or "Richard"
+    if type(selectedMask) == "table" then
+        selectedMask = selectedMask[1]
+    end
+    if type(selectedMask) ~= "string" or selectedMask == "" then
+        selectedMask = "Richard"
+    end
+
+    VD.KILLER_CustomMasked = selectedMask
+    States.CustomMasked = selectedMask
+
+    local remotes = ReplicatedStorage:FindFirstChild("Remotes")
+    local killers = remotes and remotes:FindFirstChild("Killers")
+    local masked = killers and killers:FindFirstChild("Masked")
+    local activatePower = masked and masked:FindFirstChild("Activatepower")
+
+    if activatePower and activatePower:IsA("RemoteEvent") then
+        activatePower:FireServer(selectedMask)
+        return true
+    end
+    return false
+end
+
+local function KYS_ApplyRandomCustomMasked()
+    if #customMaskedMasks == 0 then
+        return KYS_ApplyCustomMasked("Richard")
+    end
+    local mask = customMaskedMasks[math.random(1, #customMaskedMasks)]
+    VD.KILLER_CustomMasked = mask
+    States.CustomMasked = mask
+    local ok = false
+    pcall(function()
+        ok = KYS_ApplyCustomMasked(mask)
+    end)
+    return ok
+end
+
+local LastBeatNoclipClock = 0
+local LastBeatAttackClock = 0
+
+local function KYS_BeatGameKiller()
+    VD.BEAT_Killer = States.BeatKiller == true
+    if not VD.BEAT_Killer then
+        VD._KillerTarget = nil
+        return
+    end
+    if GetRole(LocalPlayer) ~= "Killer" then
+        VD._KillerTarget = nil
+        return
+    end
+
+    local root = GetLocalRoot()
+    local char = LocalPlayer.Character
+    if not root or not char then return end
+
+    local target = VD._KillerTarget
+    local needNewTarget = true
+    if target and target.Character then
+        local tr = target.Character:FindFirstChild("HumanoidRootPart")
+        local th = target.Character:FindFirstChildOfClass("Humanoid")
+        if tr and th and th.MaxHealth > 0 and (th.Health / th.MaxHealth) > 0.25 then
+            needNewTarget = false
+        else
+            VD._KillerTarget = nil
+        end
+    end
+
+    if needNewTarget then
+        local survivors = {}
+        for _, player in ipairs(Players:GetPlayers()) do
+            if player ~= LocalPlayer and IsSurvivor(player) and player.Character then
+                local pr = player.Character:FindFirstChild("HumanoidRootPart")
+                local ph = player.Character:FindFirstChildOfClass("Humanoid")
+                if pr and ph and ph.MaxHealth > 0 and (ph.Health / ph.MaxHealth) > 0.25 then
+                    table.insert(survivors, player)
+                end
+            end
+        end
+
+        if #survivors > 0 then
+            local closest, closestDist = nil, math.huge
+            for _, player in ipairs(survivors) do
+                local pr = player.Character:FindFirstChild("HumanoidRootPart")
+                local dist = (pr.Position - root.Position).Magnitude
+                if dist < closestDist then
+                    closestDist = dist
+                    closest = player
+                end
+            end
+            VD._KillerTarget = closest
+            target = closest
+        else
+            VD._KillerTarget = nil
+            return
+        end
+    end
+
+    if not target or not target.Character then return end
+    local tr = target.Character:FindFirstChild("HumanoidRootPart")
+    local th = target.Character:FindFirstChildOfClass("Humanoid")
+    if not tr or not th or th.MaxHealth <= 0 or (th.Health / th.MaxHealth) <= 0.25 then
+        VD._KillerTarget = nil
+        return
+    end
+
+    local now = os.clock()
+    if now - LastBeatNoclipClock >= 0.25 then
+        LastBeatNoclipClock = now
+        for _, part in ipairs(char:GetDescendants()) do
+            if part:IsA("BasePart") then
+                pcall(function() part.CanCollide = false end)
+            end
+        end
+    end
+
+    local dir = root.Position - tr.Position
+    if dir.Magnitude > 1e-4 then
+        dir = dir.Unit
+    else
+        dir = Vector3.new(1, 0, 0)
+    end
+    root.CFrame = CFrame.new(tr.Position + dir * 3 + Vector3.new(0, 1, 0), tr.Position)
+
+    if now - LastBeatAttackClock >= 0.3 then
+        LastBeatAttackClock = now
+        pcall(function()
+            local r = ReplicatedStorage:FindFirstChild("Remotes")
+            local a = r and r:FindFirstChild("Attacks")
+            local ba = a and a:FindFirstChild("BasicAttack")
+            if ba and ba:IsA("RemoteEvent") then
+                ba:FireServer(false)
+            end
+        end)
+    end
 end
 
 -- ============================================================
@@ -2678,6 +2824,7 @@ SafeInitHelper("GB_UpdateButton", GB_UpdateButton)
 local RespawnConn = LocalPlayer.CharacterAdded:Connect(function()
     VD_LastCharacter = nil
     VD_OriginalLungeBoost = nil
+    VD._KillerTarget = nil
     if getgenv().KYS_FakeGenTrack then
         pcall(function() getgenv().KYS_FakeGenTrack:Stop() end)
         getgenv().KYS_FakeGenTrack = nil
@@ -3060,12 +3207,15 @@ CloseBtn.MouseButton1Click:Connect(function()
     States.AUTO_Attack = false
     States.HITBOX_Enabled = false
     States.KILLER_InfLunge = false
+    States.BeatKiller = false
     VD.BypassGate = false
     VD.SURV_FirstPerson = false
     VD.SURV_FleeKiller = false
     VD.AUTO_Attack = false
     VD.HITBOX_Enabled = false
     VD.KILLER_InfLunge = false
+    VD.BEAT_Killer = false
+    VD._KillerTarget = nil
     VD_StopAllKillerBypass()
     GenBypass.Enabled = false
     SyncFakeGenVisibility()
@@ -3661,11 +3811,27 @@ AddToggle(CombatSec, "Infinite Lunge", false, function(s)
     pcall(VD_UpdateInfiniteLunge)
 end)
 AddToggle(CombatSec, "Target Lock", false, function(s) States.TargetLock = s end)
-AddToggle(CombatSec, "Beat Killer", false, function(s) States.BeatKiller = s end)
+AddToggle(CombatSec, "Beat Killer", false, function(s)
+    States.BeatKiller = s
+    VD.BEAT_Killer = s
+    if not s then VD._KillerTarget = nil end
+end)
 
 local AbilSec = CreateAccordion(KillerPage, "Abilities & Map Control", false)
 AddDropdown(AbilSec, "Killer Ability", {"None", "Abyssal Burst", "Hidden Leap", "Jeff Frenzy", "Jason Lake Mist", "Myers Grab", "Fake Attack", "Custom Masked"}, "None", function(v) States.KillerAbility = v end, false)
-AddButton(AbilSec, "Trigger Ability", "Use", true, function() end)
+AddDropdown(AbilSec, "Selected Mask", customMaskedMasks, "Richard", function(v)
+    States.CustomMasked = v
+    VD.KILLER_CustomMasked = v
+    pcall(KYS_ApplyCustomMasked, v)
+end, false)
+AddButton(AbilSec, "Random Mask", "Random", false, function()
+    KYS_ApplyRandomCustomMasked()
+end)
+AddButton(AbilSec, "Trigger Ability", "Use", true, function()
+    if States.KillerAbility == "Custom Masked" then
+        pcall(KYS_ApplyCustomMasked, States.CustomMasked)
+    end
+end)
 AddToggle(AbilSec, "Abyss Cooldown Bypass", false, function(s)
     States.KILLER_BypassCooldown = s
     VD.KILLER_BypassCooldown = s
@@ -4162,10 +4328,15 @@ table.insert(SurvivorConnections, RunService.Heartbeat:Connect(function()
 
     CheckPalletReflex()
 
-    -- Killer Combat Loop (Beat Killer ditahan dulu sesuai permintaan)
+    -- Killer Combat Loop
     pcall(VD_UpdateInfiniteLunge)
     pcall(KYS_UpdateHitboxes)
     pcall(KYS_AutoAttack)
+    if States.BeatKiller then
+        pcall(KYS_BeatGameKiller)
+    elseif VD._KillerTarget ~= nil then
+        VD._KillerTarget = nil
+    end
     VD_SyncKillerBypassFlags()
     if VD.KILLER_BypassCooldown and not getgenv().KYS_AbyssCooldownBypassConnection then
         pcall(KYS_StartAbyssCooldownBypass)
