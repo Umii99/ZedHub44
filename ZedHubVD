@@ -1,5 +1,5 @@
 --[[
-    ZedHub UI - Violence District (Full Fixed - Gate, GenBypass, Jason, UI Boot)
+    ZedHub UI - Violence District (Full Fixed - Gate, GenBypass, Jason Retrigger + Locked Monitor, UI Boot)
     Theme: Purple Dahlia Transparent (Glass) + Animated Rainbow Border
     Side Pop-up Dropdown (Click Outside to Close) + Floating Serif "Z" Minimize Button
     Mobile Delta Ready + ESP V2 + Pallet Fix + Hook Counter + No Fog + Fullbright + Weather Themes + Auto Parry + Swift Vault + Auto Skillcheck + Pallet Reflex Stun + Camera Engine
@@ -17,7 +17,7 @@ local Stats = game:GetService("Stats")
 
 local LocalPlayer = Players.LocalPlayer
 local ParentGui = (gethui and gethui()) or game:GetService("CoreGui") or LocalPlayer:WaitForChild("PlayerGui")
-local isMobile = UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled
+local isMobile = UserInputService.TouchEnabled and not UserInputManager and false or (UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled)
 
 if ParentGui:FindFirstChild("ZedHubUI") then
     ParentGui.ZedHubUI:Destroy()
@@ -198,6 +198,8 @@ local GenBypass = {
     Button = nil,
 }
 
+local ESP_Running = true
+
 local function GetRole(plr)
     plr = plr or LocalPlayer
     local tn = plr.Team and plr.Team.Name and plr.Team.Name:lower() or ""
@@ -216,16 +218,24 @@ local function GetLocalRoot()
 end
 
 -- ============================================================
--- 4 KILLER COOLDOWN BYPASSES + FAKE ATTACK + CURE FLASK LASER
+-- KILLER COOLDOWN BYPASSES + JASON RETRIGGER/MONITOR + FAKE ATTACK + FLASK LASER
 -- ============================================================
 getgenv().KYS_AbyssCooldownBypassConnection = nil
 getgenv().KYS_CorruptHandlerFunc = nil
 getgenv().KYS_JeffCooldownBypassThread = nil
-getgenv().KYS_SlasherCooldownBypassThread = nil
 getgenv().KYS_FakeAttackThread = nil
 getgenv().KYS_CureFlaskLaserThread = nil
 getgenv().KYS_CureFlaskLaserPart = nil
 getgenv().KYS_HiddenLeapBypassThread = nil
+
+local JasonRetrigger = {
+    Enabled = { LakeMist = false, Pursuit = false },
+    Gen     = { LakeMist = 0, Pursuit = 0 },
+    Threads = { LakeMist = nil, Pursuit = nil },
+    MonitorGui = nil,
+    MonitorConn = nil,
+    MonitorAlive = false,
+}
 
 local function VD_SyncKillerBypassFlags()
     VD.KILLER_BypassCooldown = States.KILLER_BypassCooldown == true
@@ -257,6 +267,195 @@ local function KYS_PatchBoolUpvalues(fn, fallbackIndices, targetBool)
             end
         end
     end
+end
+
+local function GetJasonRemoteFolder()
+    local remotes = ReplicatedStorage:FindFirstChild("Remotes")
+    local killers = remotes and remotes:FindFirstChild("Killers")
+    return killers and (killers:FindFirstChild("Jason") or killers:FindFirstChild("Slasher"))
+end
+
+local function IsJasonSkillActive(skillName)
+    local char = LocalPlayer.Character
+    if not char then return false end
+    local v = char:GetAttribute(skillName)
+    return v == true or v == 1
+end
+
+local function KYS_StopJasonSkill(skillName, sendFalse)
+    JasonRetrigger.Enabled[skillName] = false
+    JasonRetrigger.Gen[skillName] += 1
+
+    local th = JasonRetrigger.Threads[skillName]
+    if th then
+        pcall(function() task.cancel(th) end)
+        JasonRetrigger.Threads[skillName] = nil
+    end
+
+    if sendFalse then
+        local folder = GetJasonRemoteFolder()
+        local ev = folder and folder:FindFirstChild(skillName)
+        if ev and ev:IsA("RemoteEvent") then
+            pcall(function() ev:FireServer(false) end)
+        end
+    end
+end
+
+local function KYS_StartJasonSkill(skillName, interval)
+    KYS_StopJasonSkill(skillName, false)
+    JasonRetrigger.Enabled[skillName] = true
+    local myGen = JasonRetrigger.Gen[skillName]
+
+    JasonRetrigger.Threads[skillName] = task.spawn(function()
+        while ESP_Running and JasonRetrigger.Enabled[skillName] and JasonRetrigger.Gen[skillName] == myGen do
+            local folder = GetJasonRemoteFolder()
+            local ev = folder and folder:FindFirstChild(skillName)
+            if ev and ev:IsA("RemoteEvent") and IsJasonSkillActive(skillName) then
+                pcall(function() ev:FireServer(true) end)
+            end
+            task.wait(interval or 0.9)
+        end
+    end)
+end
+
+local function KYS_SyncJasonRetrigger()
+    VD_SyncKillerBypassFlags()
+    if VD.KILLER_InfLakeMist then
+        if not JasonRetrigger.Enabled.LakeMist then
+            KYS_StartJasonSkill("LakeMist", 0.9)
+        end
+    else
+        if JasonRetrigger.Enabled.LakeMist then
+            KYS_StopJasonSkill("LakeMist", true)
+        end
+    end
+
+    if VD.KILLER_InfPursuit then
+        if not JasonRetrigger.Enabled.Pursuit then
+            KYS_StartJasonSkill("Pursuit", 0.9)
+        end
+    else
+        if JasonRetrigger.Enabled.Pursuit then
+            KYS_StopJasonSkill("Pursuit", true)
+        end
+    end
+end
+
+local function KYS_StopJasonRetriggerAll()
+    KYS_StopJasonSkill("LakeMist", true)
+    KYS_StopJasonSkill("Pursuit", true)
+    JasonRetrigger.MonitorAlive = false
+    if JasonRetrigger.MonitorConn then
+        pcall(function() JasonRetrigger.MonitorConn:Disconnect() end)
+        JasonRetrigger.MonitorConn = nil
+    end
+    if JasonRetrigger.MonitorGui then
+        pcall(function() JasonRetrigger.MonitorGui:Destroy() end)
+        JasonRetrigger.MonitorGui = nil
+    end
+end
+
+local function KYS_MountJasonReadOnlyMonitor()
+    if JasonRetrigger.MonitorGui then
+        JasonRetrigger.MonitorGui:Destroy()
+        JasonRetrigger.MonitorGui = nil
+    end
+    if JasonRetrigger.MonitorConn then
+        JasonRetrigger.MonitorConn:Disconnect()
+        JasonRetrigger.MonitorConn = nil
+    end
+
+    local pGui = LocalPlayer:FindFirstChild("PlayerGui")
+    if not pGui then return end
+
+    local gui = Create("ScreenGui", {
+        Name = "ZedHub_JasonLocked",
+        ResetOnSpawn = false,
+        IgnoreGuiInset = true,
+        DisplayOrder = 2500000,
+    }, pGui)
+
+    local frame = Create("Frame", {
+        Size = UDim2.fromOffset(240, 96),
+        Position = UDim2.new(1, -250, 0.5, -48),
+        BackgroundColor3 = Theme.BgMain,
+        BackgroundTransparency = 0.14,
+        Active = true,
+        Draggable = true,
+    }, gui)
+    Corner(frame, 8)
+    Stroke(frame, Theme.Accent, 1.5, 0)
+
+    Create("TextLabel", {
+        Size = UDim2.new(1, -30, 0, 22),
+        Position = UDim2.fromOffset(8, 2),
+        BackgroundTransparency = 1,
+        Text = "Jason [LOCKED]",
+        TextColor3 = Theme.TextWhite,
+        Font = Enum.Font.GothamBold,
+        TextSize = 11,
+        TextXAlignment = Enum.TextXAlignment.Left,
+    }, frame)
+
+    local closeBtn = Create("TextButton", {
+        Size = UDim2.fromOffset(20, 20),
+        Position = UDim2.new(1, -24, 0, 3),
+        BackgroundColor3 = Theme.ToggleOff,
+        Text = "X",
+        TextColor3 = Theme.TextWhite,
+        Font = Enum.Font.GothamBold,
+        TextSize = 11,
+    }, frame)
+    Corner(closeBtn, 5)
+
+    local out = Create("TextLabel", {
+        Size = UDim2.new(1, -16, 1, -30),
+        Position = UDim2.fromOffset(8, 26),
+        BackgroundColor3 = Theme.BgInput,
+        TextColor3 = Theme.TextMuted,
+        Font = Enum.Font.Code,
+        TextSize = 9,
+        TextWrapped = true,
+        TextXAlignment = Enum.TextXAlignment.Left,
+        TextYAlignment = Enum.TextYAlignment.Top,
+        Text = "Read-only active...",
+    }, frame)
+    Corner(out, 6)
+
+    local keys = { "LakeMist", "Pursuit", "IsChasing", "ParrySpent", "Speed", "UncloakLockUntil" }
+    local acc = 0
+    JasonRetrigger.MonitorAlive = true
+    JasonRetrigger.MonitorGui = gui
+
+    JasonRetrigger.MonitorConn = RunService.Heartbeat:Connect(function(dt)
+        if not JasonRetrigger.MonitorAlive or not ESP_Running then return end
+        acc += dt
+        if acc < 0.35 then return end
+        acc = 0
+
+        local ch = LocalPlayer.Character
+        if not ch then out.Text = "Character nil"; return end
+
+        local rows = {}
+        for _, k in ipairs(keys) do
+            local v = ch:GetAttribute(k)
+            if v ~= nil then
+                if type(v) == "number" then v = math.floor(v * 100) / 100 end
+                table.insert(rows, k .. ":" .. tostring(v))
+            end
+        end
+        out.Text = (#rows > 0) and table.concat(rows, " | ") or "No Jason attrs"
+    end)
+
+    closeBtn.MouseButton1Click:Connect(function()
+        JasonRetrigger.MonitorAlive = false
+        if JasonRetrigger.MonitorConn then
+            JasonRetrigger.MonitorConn:Disconnect()
+            JasonRetrigger.MonitorConn = nil
+        end
+        gui:Destroy()
+        JasonRetrigger.MonitorGui = nil
+    end)
 end
 
 function KYS_StartAbyssCooldownBypass()
@@ -339,82 +538,6 @@ function KYS_StopJeffCooldownBypass()
             local deact = killer and killer:FindFirstChild("Deactivatefromclient")
             if deact and deact:IsA("RemoteEvent") then
                 deact:FireServer()
-            end
-        end
-    end)
-end
-
-function KYS_StartSlasherCooldownBypass()
-    VD_SyncKillerBypassFlags()
-    if getgenv().KYS_SlasherCooldownBypassThread then return end
-    if not getgc or not debug or not debug.getconstants or not debug.setupvalue then return end
-
-    getgenv().KYS_SlasherCooldownBypassThread = task.spawn(function()
-        local toggleFunc, pursuitHandler = nil, nil
-
-        local function scanGCForSlasher()
-            pcall(function()
-                for _, v in pairs(getgc(true)) do
-                    if type(v) == "function" and (not islclosure or islclosure(v)) then
-                        local ok, consts = pcall(debug.getconstants, v)
-                        if ok and type(consts) == "table" then
-                            local hasOffset, hasLinear, hasAction, hasTweenInfo = false, false, false, false
-                            local hasPursuit, hasWalkSpeed, hasLakeMist = false, false, false
-                            for _, c in pairs(consts) do
-                                if c == "Offset" then hasOffset = true end
-                                if c == "Linear" then hasLinear = true end
-                                if c == "action" then hasAction = true end
-                                if c == "TweenInfo" then hasTweenInfo = true end
-                                if c == "Pursuit" then hasPursuit = true end
-                                if c == "WalkSpeed" then hasWalkSpeed = true end
-                                if type(c) == "string" and c:lower():find("lakemist") then hasLakeMist = true end
-                            end
-                            if (hasOffset and hasLinear and hasAction and hasTweenInfo and not hasPursuit) or hasLakeMist then
-                                toggleFunc = v
-                            end
-                            if hasPursuit and hasTweenInfo and hasAction and hasWalkSpeed then
-                                pursuitHandler = v
-                            end
-                        end
-                    end
-                    if toggleFunc and pursuitHandler then break end
-                end
-            end)
-        end
-
-        scanGCForSlasher()
-        local lastScan = os.clock()
-
-        while VD.KILLER_InfLakeMist or VD.KILLER_InfPursuit do
-            if not (toggleFunc and pursuitHandler) and (os.clock() - lastScan >= 2) then
-                scanGCForSlasher()
-                lastScan = os.clock()
-            end
-            if toggleFunc and VD.KILLER_InfLakeMist then
-                KYS_PatchBoolUpvalues(toggleFunc, { 6, 10 }, false)
-            end
-            if pursuitHandler and VD.KILLER_InfPursuit then
-                KYS_PatchBoolUpvalues(pursuitHandler, { 5, 6 }, false)
-            end
-            task.wait(0.1)
-        end
-
-        getgenv().KYS_SlasherCooldownBypassThread = nil
-    end)
-end
-
-function KYS_StopSlasherCooldownBypass()
-    pcall(function()
-        local remotes = ReplicatedStorage:FindFirstChild("Remotes")
-        local jason = remotes and remotes:FindFirstChild("Killers") and remotes.Killers:FindFirstChild("Jason")
-        if jason then
-            if not VD.KILLER_InfLakeMist then
-                local lm = jason:FindFirstChild("LakeMist")
-                if lm and lm:IsA("RemoteEvent") then lm:FireServer(false) end
-            end
-            if not VD.KILLER_InfPursuit then
-                local ps = jason:FindFirstChild("Pursuit")
-                if ps and ps:IsA("RemoteEvent") then ps:FireServer(false) end
             end
         end
     end)
@@ -606,7 +729,7 @@ local function VD_StopAllKillerBypass()
     States.KILLER_InfPursuit = false
     VD.KILLER_InfLakeMist = false
     VD.KILLER_InfPursuit = false
-    KYS_StopSlasherCooldownBypass()
+    KYS_StopJasonRetriggerAll()
     KYS_ToggleFakeAttack(false)
     KYS_StopCureFlaskLaser()
     KYS_StopHiddenCooldownBypass()
@@ -734,7 +857,7 @@ end
 local KYS_AutoAttack
 local LastAutoAttackClock = 0
 
-do -- begin Auto Features scope
+do
     local function getCurrentRoot()
         return GetLocalRoot()
     end
@@ -773,7 +896,7 @@ do -- begin Auto Features scope
             end
         end
     end
-end -- end Auto Features scope
+end
 
 -- ============================================================
 -- BYPASS GATE, FIRST PERSON SURVIVOR, FLEE KILLER & BEAT SURVIVOR
@@ -1348,8 +1471,6 @@ local ParryCooldownThread = nil
 local ParryLastTrigger = 0
 local ParryForceIgnoreCooldown = true
 local VD_ATTACK_ANIMS = {}
-
-local ESP_Running = true
 
 local function ClearParryConnections(kChar)
     local list = ParryConnections[kChar]
@@ -2664,6 +2785,7 @@ local RespawnConn = LocalPlayer.CharacterAdded:Connect(function()
     SafeInitHelper("GB_UpdateButton", GB_UpdateButton)
     if States.KILLER_InfFrenzy then KYS_StartJeffCooldownBypass() end
     if States.KILLER_FlaskLaser then KYS_StartCureFlaskLaser() end
+    if States.KILLER_InfLakeMist or States.KILLER_InfPursuit then KYS_SyncJasonRetrigger() end
 end)
 
 local HotkeyConn = UserInputService.InputBegan:Connect(function(input, gp)
@@ -3442,7 +3564,7 @@ Create("TextLabel", {
     Size = UDim2.new(1, -24, 0, 18),
     Position = UDim2.fromOffset(14, 38),
     BackgroundTransparency = 1,
-    Text = "ESP V2 + Bypass Gate + Killer Combat + 4 Killer Bypass & Flask Laser.",
+    Text = "ESP V2 + Bypass Gate + Jason Retrigger/Monitor + Killer Bypasses.",
     TextColor3 = Theme.TextMuted,
     TextSize = 11,
     Font = Enum.Font.Gotham,
@@ -3641,6 +3763,7 @@ AddToggle(CombatSec, "Beat Killer", false, function(s) States.BeatKiller = s end
 local AbilSec = CreateAccordion(KillerPage, "Abilities & Map Control", false)
 AddDropdown(AbilSec, "Killer Ability", {"None", "Abyssal Burst", "Hidden Leap", "Jeff Frenzy", "Jason Lake Mist", "Myers Grab", "Fake Attack", "Custom Masked"}, "None", function(v) States.KillerAbility = v end, false)
 AddButton(AbilSec, "Trigger Ability", "Use", true, function() end)
+AddButton(AbilSec, "Jason State Monitor [LOCKED]", "Open", false, KYS_MountJasonReadOnlyMonitor)
 AddToggle(AbilSec, "Abyss Cooldown Bypass", false, function(s)
     States.KILLER_BypassCooldown = s
     VD.KILLER_BypassCooldown = s
@@ -3651,23 +3774,15 @@ AddToggle(AbilSec, "Jeff Infinite Frenzy", false, function(s)
     VD.KILLER_InfFrenzy = s
     if s then KYS_StartJeffCooldownBypass() else KYS_StopJeffCooldownBypass() end
 end)
-AddToggle(AbilSec, "Jason Lake Mist Bypass", false, function(s)
+AddToggle(AbilSec, "Jason LakeMist Retrigger", false, function(s)
     States.KILLER_InfLakeMist = s
     VD.KILLER_InfLakeMist = s
-    if s or States.KILLER_InfPursuit then
-        KYS_StartSlasherCooldownBypass()
-    else
-        KYS_StopSlasherCooldownBypass()
-    end
+    if s then KYS_StartJasonSkill("LakeMist", 0.9) else KYS_StopJasonSkill("LakeMist", true) end
 end)
-AddToggle(AbilSec, "Jason Pursuit Bypass", false, function(s)
+AddToggle(AbilSec, "Jason Pursuit Retrigger", false, function(s)
     States.KILLER_InfPursuit = s
     VD.KILLER_InfPursuit = s
-    if s or States.KILLER_InfLakeMist then
-        KYS_StartSlasherCooldownBypass()
-    else
-        KYS_StopSlasherCooldownBypass()
-    end
+    if s then KYS_StartJasonSkill("Pursuit", 0.9) else KYS_StopJasonSkill("Pursuit", true) end
 end)
 AddToggle(AbilSec, "Hidden Leap Bypass", false, function(s)
     States.KILLER_BypassLeap = s
@@ -4148,8 +4263,8 @@ table.insert(SurvivorConnections, RunService.Heartbeat:Connect(function()
     if VD.KILLER_InfFrenzy and not getgenv().KYS_JeffCooldownBypassThread then
         pcall(KYS_StartJeffCooldownBypass)
     end
-    if (VD.KILLER_InfLakeMist or VD.KILLER_InfPursuit) and not getgenv().KYS_SlasherCooldownBypassThread then
-        pcall(KYS_StartSlasherCooldownBypass)
+    if (VD.KILLER_InfLakeMist ~= JasonRetrigger.Enabled.LakeMist) or (VD.KILLER_InfPursuit ~= JasonRetrigger.Enabled.Pursuit) then
+        pcall(KYS_SyncJasonRetrigger)
     end
     if VD.KILLER_BypassLeap and not getgenv().KYS_HiddenLeapBypassThread then
         pcall(KYS_StartHiddenCooldownBypass)
