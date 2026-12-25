@@ -166,6 +166,8 @@ local States = {
 
 local VD = {
     BypassGate = false,
+    BEAT_Killer = false,
+    _KillerTarget = nil,
     SURV_FirstPerson = false,
     SURV_FleeKiller = false,
     SURV_FleeDistance = 40,
@@ -220,12 +222,15 @@ end
 -- ============================================================
 getgenv().KYS_AbyssCooldownBypassConnection = nil
 getgenv().KYS_CorruptHandlerFunc = nil
+getgenv().KYS_AbyssBoolSlots = nil
 getgenv().KYS_JeffCooldownBypassThread = nil
 getgenv().KYS_SlasherCooldownBypassThread = nil
 getgenv().KYS_FakeAttackThread = nil
 getgenv().KYS_CureFlaskLaserThread = nil
 getgenv().KYS_CureFlaskLaserPart = nil
 getgenv().KYS_HiddenLeapBypassThread = nil
+
+local KYS_LastAbyssRetry = 0
 
 local function VD_SyncKillerBypassFlags()
     VD.KILLER_BypassCooldown = States.KILLER_BypassCooldown == true
@@ -235,6 +240,63 @@ local function VD_SyncKillerBypassFlags()
     VD.KILLER_BypassLeap = States.KILLER_BypassLeap == true
     VD.KILLER_FakeAttack = States.KILLER_FakeAttack == true
     VD.KILLER_FlaskLaser = States.KILLER_FlaskLaser == true
+    VD.BEAT_Killer = States.BeatKiller == true
+end
+
+local function KYS_PatchBoolUpvalues(fn, fallbackIndices, targetBool)
+    if not fn or not debug or not debug.getupvalues or not debug.setupvalue then return end
+    local ok, ups = pcall(debug.getupvalues, fn)
+    if not ok or type(ups) ~= "table" then return end
+
+    local patched = false
+    for idx, val in pairs(ups) do
+        if type(val) == "boolean" and val ~= targetBool then
+            pcall(debug.setupvalue, fn, idx, targetBool)
+            patched = true
+        end
+    end
+
+    if not patched and fallbackIndices then
+        for _, idx in ipairs(fallbackIndices) do
+            if type(ups[idx]) == "boolean" then
+                pcall(debug.setupvalue, fn, idx, targetBool)
+            end
+        end
+    end
+end
+
+local function KYS_ScanAbyssHandler()
+    if not getgc or not debug or not debug.getconstants or not debug.getupvalues then
+        return nil, {}
+    end
+    local foundFunc, foundSlots = nil, {}
+    pcall(function()
+        for _, v in pairs(getgc(true)) do
+            if type(v) == "function" and (not islclosure or islclosure(v)) then
+                local ok, constants = pcall(debug.getconstants, v)
+                if ok and type(constants) == "table" then
+                    local hasCorrupt, hasImmobile = false, false
+                    for _, c in pairs(constants) do
+                        if c == "corrupt" then hasCorrupt = true end
+                        if c == "Immobile" then hasImmobile = true end
+                    end
+                    if hasCorrupt and hasImmobile then
+                        foundFunc = v
+                        local okU, ups = pcall(debug.getupvalues, v)
+                        if okU and type(ups) == "table" then
+                            for idx, val in pairs(ups) do
+                                if type(val) == "boolean" then
+                                    table.insert(foundSlots, idx)
+                                end
+                            end
+                        end
+                        break
+                    end
+                end
+            end
+        end
+    end)
+    return foundFunc, foundSlots
 end
 
 function KYS_StartAbyssCooldownBypass()
@@ -244,34 +306,50 @@ function KYS_StartAbyssCooldownBypass()
     end
 
     if not getgenv().KYS_CorruptHandlerFunc then
-        for _, v in pairs(getgc(true)) do
-            if type(v) == "function" and islclosure(v) then
-                local ok, constants = pcall(debug.getconstants, v)
-                if ok and type(constants) == "table"
-                    and table.find(constants, "corrupt")
-                    and table.find(constants, "Immobile") then
-                    getgenv().KYS_CorruptHandlerFunc = v
-                    break
-                end
-            end
-        end
+        local fn, slots = KYS_ScanAbyssHandler()
+        getgenv().KYS_CorruptHandlerFunc = fn
+        getgenv().KYS_AbyssBoolSlots = slots
     end
-
-    if not getgenv().KYS_CorruptHandlerFunc then return end
 
     if getgenv().KYS_AbyssCooldownBypassConnection then
         getgenv().KYS_AbyssCooldownBypassConnection:Disconnect()
         getgenv().KYS_AbyssCooldownBypassConnection = nil
     end
 
+    local lastScan = os.clock()
+    local lastTick = 0
+
     getgenv().KYS_AbyssCooldownBypassConnection = RunService.Heartbeat:Connect(function()
         if not VD.KILLER_BypassCooldown then return end
+        local now = os.clock()
+        if now - lastTick < 0.08 then return end
+        lastTick = now
+
         local fn = getgenv().KYS_CorruptHandlerFunc
+        if not fn and (now - lastScan >= 2.0) then
+            lastScan = now
+            local scanned, slots = KYS_ScanAbyssHandler()
+            getgenv().KYS_CorruptHandlerFunc = scanned
+            getgenv().KYS_AbyssBoolSlots = slots
+            fn = scanned
+        end
         if not fn then return end
+
         pcall(function()
-            for idx, val in pairs(debug.getupvalues(fn)) do
-                if type(val) == "boolean" and val == false then
-                    debug.setupvalue(fn, idx, true)
+            local ups = debug.getupvalues(fn)
+            if type(ups) ~= "table" then return end
+            local slots = getgenv().KYS_AbyssBoolSlots
+            if slots and #slots > 0 then
+                for _, idx in ipairs(slots) do
+                    if type(ups[idx]) == "boolean" and ups[idx] == false then
+                        debug.setupvalue(fn, idx, true)
+                    end
+                end
+            else
+                for idx, val in pairs(ups) do
+                    if type(val) == "boolean" and val == false then
+                        debug.setupvalue(fn, idx, true)
+                    end
                 end
             end
         end)
@@ -333,11 +411,11 @@ function KYS_StartSlasherCooldownBypass()
         local function scanGCForSlasher()
             pcall(function()
                 for _, v in pairs(getgc(true)) do
-                    if type(v) == "function" and islclosure(v) then
+                    if type(v) == "function" and (not islclosure or islclosure(v)) then
                         local ok, consts = pcall(debug.getconstants, v)
                         if ok and type(consts) == "table" then
                             local hasOffset, hasLinear, hasAction, hasTweenInfo = false, false, false, false
-                            local hasPursuit, hasWalkSpeed = false, false
+                            local hasPursuit, hasWalkSpeed, hasLakeMist = false, false, false
                             for _, c in pairs(consts) do
                                 if c == "Offset" then hasOffset = true end
                                 if c == "Linear" then hasLinear = true end
@@ -345,8 +423,9 @@ function KYS_StartSlasherCooldownBypass()
                                 if c == "TweenInfo" then hasTweenInfo = true end
                                 if c == "Pursuit" then hasPursuit = true end
                                 if c == "WalkSpeed" then hasWalkSpeed = true end
+                                if type(c) == "string" and c:lower():find("lakemist") then hasLakeMist = true end
                             end
-                            if hasOffset and hasLinear and hasAction and hasTweenInfo and not hasPursuit then
+                            if (hasOffset and hasLinear and hasAction and hasTweenInfo and not hasPursuit) or hasLakeMist then
                                 toggleFunc = v
                             end
                             if hasPursuit and hasTweenInfo and hasAction and hasWalkSpeed then
@@ -368,16 +447,10 @@ function KYS_StartSlasherCooldownBypass()
                 lastScan = os.clock()
             end
             if toggleFunc and VD.KILLER_InfLakeMist then
-                pcall(function()
-                    debug.setupvalue(toggleFunc, 6, false)
-                    debug.setupvalue(toggleFunc, 10, false)
-                end)
+                KYS_PatchBoolUpvalues(toggleFunc, { 6, 10 }, false)
             end
             if pursuitHandler and VD.KILLER_InfPursuit then
-                pcall(function()
-                    debug.setupvalue(pursuitHandler, 5, false)
-                    debug.setupvalue(pursuitHandler, 6, false)
-                end)
+                KYS_PatchBoolUpvalues(pursuitHandler, { 5, 6 }, false)
             end
             task.wait(0.1)
         end
@@ -536,7 +609,7 @@ end
 function KYS_StartHiddenCooldownBypass()
     VD_SyncKillerBypassFlags()
     if getgenv().KYS_HiddenLeapBypassThread then return end
-    if not getgc or not debug or not debug.getinfo or not debug.getupvalues or not debug.setupvalue then return end
+    if not getgc or not debug or not debug.getupvalues or not debug.setupvalue then return end
 
     getgenv().KYS_HiddenLeapBypassThread = task.spawn(function()
         local leapFunction, m2Function = nil, nil
@@ -544,11 +617,38 @@ function KYS_StartHiddenCooldownBypass()
         local function scanGC()
             pcall(function()
                 for _, v in pairs(getgc(true)) do
-                    if type(v) == "function" and islclosure(v) then
-                        local ok, info = pcall(debug.getinfo, v)
-                        if ok and info then
-                            if info.name == "tryActivate" then leapFunction = v
-                            elseif info.name == "playM2Animation" then m2Function = v end
+                    if type(v) == "function" and (not islclosure or islclosure(v)) then
+                        if debug.getinfo then
+                            local okI, info = pcall(debug.getinfo, v)
+                            if okI and info then
+                                if info.name == "tryActivate" then
+                                    leapFunction = v
+                                elseif info.name == "playM2Animation" then
+                                    m2Function = v
+                                end
+                            end
+                        end
+
+                        if (not leapFunction or not m2Function) and debug.getconstants then
+                            local okC, consts = pcall(debug.getconstants, v)
+                            if okC and type(consts) == "table" then
+                                local hasLeap, hasCooldown, hasM2, hasHidden = false, false, false, false
+                                for _, c in pairs(consts) do
+                                    if type(c) == "string" then
+                                        local lc = c:lower()
+                                        if lc:find("leap") then hasLeap = true end
+                                        if lc:find("cooldown") or lc:find("cd") then hasCooldown = true end
+                                        if lc:find("m2") then hasM2 = true end
+                                        if lc:find("hidden") or lc:find("cloak") then hasHidden = true end
+                                    end
+                                end
+                                if not leapFunction and (hasLeap or hasHidden) and hasCooldown then
+                                    leapFunction = v
+                                end
+                                if not m2Function and hasM2 and hasCooldown then
+                                    m2Function = v
+                                end
+                            end
                         end
                     end
                     if leapFunction and m2Function then break end
@@ -560,27 +660,15 @@ function KYS_StartHiddenCooldownBypass()
         local lastScan = os.clock()
 
         while VD.KILLER_BypassLeap do
-            if not (leapFunction and m2Function) and (os.clock() - lastScan >= 2) then
+            if not (leapFunction or m2Function) and (os.clock() - lastScan >= 2) then
                 scanGC()
                 lastScan = os.clock()
             end
             if leapFunction then
-                pcall(function()
-                    for i, val in pairs(debug.getupvalues(leapFunction)) do
-                        if type(val) == "boolean" and val == true then
-                            debug.setupvalue(leapFunction, i, false)
-                        end
-                    end
-                end)
+                KYS_PatchBoolUpvalues(leapFunction, nil, false)
             end
             if m2Function then
-                pcall(function()
-                    for i, val in pairs(debug.getupvalues(m2Function)) do
-                        if type(val) == "boolean" and val == true then
-                            debug.setupvalue(m2Function, i, false)
-                        end
-                    end
-                end)
+                KYS_PatchBoolUpvalues(m2Function, nil, false)
             end
             task.wait(0.1)
         end
@@ -597,6 +685,10 @@ end
 local function VD_StopAllKillerBypass()
     KYS_StopAbyssCooldownBypass()
     KYS_StopJeffCooldownBypass()
+    States.KILLER_InfLakeMist = false
+    States.KILLER_InfPursuit = false
+    VD.KILLER_InfLakeMist = false
+    VD.KILLER_InfPursuit = false
     KYS_StopSlasherCooldownBypass()
     KYS_ToggleFakeAttack(false)
     KYS_StopCureFlaskLaser()
@@ -604,7 +696,7 @@ local function VD_StopAllKillerBypass()
 end
 
 -- ============================================================
--- KILLER COMBAT: INFINITE LUNGE, HITBOX EXPAND & AUTO ATTACK
+-- KILLER COMBAT: INFINITE LUNGE, HITBOX EXPAND, AUTO ATTACK & BEAT KILLER
 -- ============================================================
 local VD_OriginalLungeBoost = nil
 local VD_LastCharacter = nil
@@ -727,8 +819,7 @@ local LastAutoAttackClock = 0
 
 do -- begin Auto Features scope
     local function getCurrentRoot()
-        local root = GetLocalRoot()
-        return root
+        return GetLocalRoot()
     end
 
     KYS_AutoAttack = function()
@@ -766,6 +857,86 @@ do -- begin Auto Features scope
         end
     end
 end -- end Auto Features scope
+
+local KYS_LastBeatAttack = 0
+local KYS_LastBeatNoclip = 0
+
+local function KYS_BeatGameKiller()
+    VD.BEAT_Killer = States.BeatKiller == true
+    if not VD.BEAT_Killer or GetRole(LocalPlayer) ~= "Killer" then
+        VD._KillerTarget = nil
+        return
+    end
+
+    local char = LocalPlayer.Character
+    local root = GetLocalRoot()
+    if not char or not root then return end
+
+    local target = VD._KillerTarget
+    local needNewTarget = true
+    if target and target.Character then
+        local tr = target.Character:FindFirstChild("HumanoidRootPart")
+        local th = target.Character:FindFirstChildOfClass("Humanoid")
+        if tr and th and th.MaxHealth > 0 and (th.Health / th.MaxHealth) > 0.25 then
+            needNewTarget = false
+        else
+            VD._KillerTarget = nil
+        end
+    end
+
+    if needNewTarget then
+        local closest, closestDist = nil, math.huge
+        for _, player in ipairs(Players:GetPlayers()) do
+            if player ~= LocalPlayer and IsSurvivor(player) and player.Character then
+                local pr = player.Character:FindFirstChild("HumanoidRootPart")
+                local ph = player.Character:FindFirstChildOfClass("Humanoid")
+                if pr and ph and ph.MaxHealth > 0 and (ph.Health / ph.MaxHealth) > 0.25 then
+                    local dist = (pr.Position - root.Position).Magnitude
+                    if dist < closestDist then
+                        closestDist = dist
+                        closest = player
+                    end
+                end
+            end
+        end
+        VD._KillerTarget = closest
+        target = closest
+    end
+
+    if not target or not target.Character then return end
+    local tr = target.Character:FindFirstChild("HumanoidRootPart")
+    local th = target.Character:FindFirstChildOfClass("Humanoid")
+    if not tr or not th or th.MaxHealth <= 0 or (th.Health / th.MaxHealth) <= 0.25 then
+        VD._KillerTarget = nil
+        return
+    end
+
+    local now = os.clock()
+    if now - KYS_LastBeatNoclip >= 0.25 then
+        KYS_LastBeatNoclip = now
+        for _, part in ipairs(char:GetDescendants()) do
+            if part:IsA("BasePart") and part.CanCollide then
+                pcall(function() part.CanCollide = false end)
+            end
+        end
+    end
+
+    local delta = root.Position - tr.Position
+    local dir = delta.Magnitude > 0.001 and delta.Unit or Vector3.new(1, 0, 0)
+    root.CFrame = CFrame.new(tr.Position + dir * 3 + Vector3.new(0, 1, 0), tr.Position)
+
+    if now - KYS_LastBeatAttack >= 0.3 then
+        KYS_LastBeatAttack = now
+        pcall(function()
+            local r = ReplicatedStorage:FindFirstChild("Remotes")
+            local a = r and r:FindFirstChild("Attacks")
+            local ba = a and a:FindFirstChild("BasicAttack")
+            if ba and ba:IsA("RemoteEvent") then
+                ba:FireServer(false)
+            end
+        end)
+    end
+end
 
 -- ============================================================
 -- BYPASS GATE, FIRST PERSON SURVIVOR, FLEE KILLER & BEAT SURVIVOR
@@ -808,7 +979,8 @@ function VD_UpdateBypassGate()
     if VD._KystBypassGate and now < VD._KystBypassGate then return end
     VD._KystBypassGate = now + 1
 
-    for _, gate in ipairs(workspace:GetDescendants()) do
+    local map = workspace:FindFirstChild("Map") or workspace:FindFirstChild("Map1")
+    for _, gate in ipairs((map or workspace):GetDescendants()) do
         if gate:IsA("Model") and gate.Name == "Gate" then
             VD_SetPartState(gate:FindFirstChild("LeftGate"), { Transparency = 1, CanCollide = false })
             VD_SetPartState(gate:FindFirstChild("RightGate"), { Transparency = 1, CanCollide = false })
@@ -2424,7 +2596,7 @@ function GB_GetAllGenerators()
     if now - (GenBypass.CacheTimer or 0) < 5 then return GenBypass.Cache end
     GenBypass.Cache = {}
     GenBypass.CacheTimer = now
-    local mapFolder = workspace:FindFirstChild("Map")
+    local mapFolder = workspace:FindFirstChild("Map") or workspace:FindFirstChild("Map1")
     if not mapFolder then return GenBypass.Cache end
     pcall(function()
         for _, v in ipairs(mapFolder:GetDescendants()) do
@@ -2625,6 +2797,7 @@ GB_UpdateButton()
 local RespawnConn = LocalPlayer.CharacterAdded:Connect(function()
     VD_LastCharacter = nil
     VD_OriginalLungeBoost = nil
+    VD._KillerTarget = nil
     if getgenv().KYS_FakeGenTrack then
         pcall(function() getgenv().KYS_FakeGenTrack:Stop() end)
         getgenv().KYS_FakeGenTrack = nil
@@ -3002,12 +3175,15 @@ CloseBtn.MouseButton1Click:Connect(function()
     States.AutoDodgeSpear = false
     States.BypassGate = false
     States.BeatSurvivor = false
+    States.BeatKiller = false
     States.FleeKiller = false
     States.FirstPersonSurvivor = false
     States.AUTO_Attack = false
     States.HITBOX_Enabled = false
     States.KILLER_InfLunge = false
     VD.BypassGate = false
+    VD.BEAT_Killer = false
+    VD._KillerTarget = nil
     VD.SURV_FirstPerson = false
     VD.SURV_FleeKiller = false
     VD.AUTO_Attack = false
@@ -3414,7 +3590,7 @@ Create("TextLabel", {
     Size = UDim2.new(1, -24, 0, 18),
     Position = UDim2.fromOffset(14, 38),
     BackgroundTransparency = 1,
-    Text = "ESP V2 + Bypass Gate + Killer Combat + 4 Killer Bypass & Flask Laser.",
+    Text = "ESP V2 + Bypass Gate + Beat Killer + 4 Killer Bypass & Flask Laser.",
     TextColor3 = Theme.TextMuted,
     TextSize = 11,
     Font = Enum.Font.Gotham,
@@ -3557,6 +3733,8 @@ end)
 AddToggle(ParrySec, "Boost Gen Bypass", false, function(s)
     States.BoostGenBypass = s
     GenBypass.Enabled = s
+    GenBypass.CacheTimer = 0
+    table.clear(GenBypass.Processed)
     GB_UpdateButton()
 end)
 AddToggle(ParrySec, "Fake Perks", false, function(s) States.FakePerks = s end)
@@ -3606,7 +3784,11 @@ AddToggle(CombatSec, "Infinite Lunge", false, function(s)
     pcall(VD_UpdateInfiniteLunge)
 end)
 AddToggle(CombatSec, "Target Lock", false, function(s) States.TargetLock = s end)
-AddToggle(CombatSec, "Beat Killer", false, function(s) States.BeatKiller = s end)
+AddToggle(CombatSec, "Beat Killer", false, function(s)
+    States.BeatKiller = s
+    VD.BEAT_Killer = s
+    if not s then VD._KillerTarget = nil end
+end)
 
 local AbilSec = CreateAccordion(KillerPage, "Abilities & Map Control", false)
 AddDropdown(AbilSec, "Killer Ability", {"None", "Abyssal Burst", "Hidden Leap", "Jeff Frenzy", "Jason Lake Mist", "Myers Grab", "Fake Attack", "Custom Masked"}, "None", function(v) States.KillerAbility = v end, false)
@@ -4111,8 +4293,12 @@ table.insert(SurvivorConnections, RunService.Heartbeat:Connect(function()
     pcall(VD_UpdateInfiniteLunge)
     pcall(KYS_UpdateHitboxes)
     pcall(KYS_AutoAttack)
+    pcall(KYS_BeatGameKiller)
     VD_SyncKillerBypassFlags()
-    if VD.KILLER_BypassCooldown and not getgenv().KYS_AbyssCooldownBypassConnection then
+
+    local nowClock = os.clock()
+    if VD.KILLER_BypassCooldown and not getgenv().KYS_AbyssCooldownBypassConnection and (nowClock - KYS_LastAbyssRetry >= 2.5) then
+        KYS_LastAbyssRetry = nowClock
         pcall(KYS_StartAbyssCooldownBypass)
     end
     if VD.KILLER_InfFrenzy and not getgenv().KYS_JeffCooldownBypassThread then
