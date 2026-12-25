@@ -1,5 +1,5 @@
 --[[
-    ZedHub UI - Violence District (Full Fixed - Gate, GenBypass, Jason, UI Boot)
+    ZedHub UI - Violence District (Full Fixed - Gate, GenBypass, Jason Retrigger, UI Boot)
     Theme: Purple Dahlia Transparent (Glass) + Animated Rainbow Border
     Side Pop-up Dropdown (Click Outside to Close) + Floating Serif "Z" Minimize Button
     Mobile Delta Ready + ESP V2 + Pallet Fix + Hook Counter + No Fog + Fullbright + Weather Themes + Auto Parry + Swift Vault + Auto Skillcheck + Pallet Reflex Stun + Camera Engine
@@ -344,80 +344,104 @@ function KYS_StopJeffCooldownBypass()
     end)
 end
 
-function KYS_StartSlasherCooldownBypass()
-    VD_SyncKillerBypassFlags()
-    if getgenv().KYS_SlasherCooldownBypassThread then return end
-    if not getgc or not debug or not debug.getconstants or not debug.setupvalue then return end
+-- [UPDATED] Jason Retrigger (LakeMist & Pursuit)
+local JasonRetrigger = {
+    Enabled = { LakeMist = false, Pursuit = false },
+    Gen = { LakeMist = 0, Pursuit = 0 },
+    Threads = { LakeMist = nil, Pursuit = nil },
+}
 
-    getgenv().KYS_SlasherCooldownBypassThread = task.spawn(function()
-        local toggleFunc, pursuitHandler = nil, nil
+local function GetJasonFolder()
+    local root = ReplicatedStorage:FindFirstChild("Remotes")
+    local killers = root and root:FindFirstChild("Killers")
+    return killers and (killers:FindFirstChild("Jason") or killers:FindFirstChild("Slasher"))
+end
 
-        local function scanGCForSlasher()
-            pcall(function()
-                for _, v in pairs(getgc(true)) do
-                    if type(v) == "function" and (not islclosure or islclosure(v)) then
-                        local ok, consts = pcall(debug.getconstants, v)
-                        if ok and type(consts) == "table" then
-                            local hasOffset, hasLinear, hasAction, hasTweenInfo = false, false, false, false
-                            local hasPursuit, hasWalkSpeed, hasLakeMist = false, false, false
-                            for _, c in pairs(consts) do
-                                if c == "Offset" then hasOffset = true end
-                                if c == "Linear" then hasLinear = true end
-                                if c == "action" then hasAction = true end
-                                if c == "TweenInfo" then hasTweenInfo = true end
-                                if c == "Pursuit" then hasPursuit = true end
-                                if c == "WalkSpeed" then hasWalkSpeed = true end
-                                if type(c) == "string" and c:lower():find("lakemist") then hasLakeMist = true end
-                            end
-                            if (hasOffset and hasLinear and hasAction and hasTweenInfo and not hasPursuit) or hasLakeMist then
-                                toggleFunc = v
-                            end
-                            if hasPursuit and hasTweenInfo and hasAction and hasWalkSpeed then
-                                pursuitHandler = v
-                            end
-                        end
-                    end
-                    if toggleFunc and pursuitHandler then break end
-                end
-            end)
+function JasonRetrigger.Stop(skillName)
+    JasonRetrigger.Enabled[skillName] = false
+    JasonRetrigger.Gen[skillName] += 1
+
+    local th = JasonRetrigger.Threads[skillName]
+    if th then
+        pcall(task.cancel, th)
+        JasonRetrigger.Threads[skillName] = nil
+    end
+
+    local folder = GetJasonFolder()
+    local ev = folder and folder:FindFirstChild(skillName)
+    if ev and ev:IsA("RemoteEvent") then
+        pcall(function() ev:FireServer(false) end)
+    end
+end
+
+function JasonRetrigger.Start(skillName, interval)
+    interval = interval or 0.9
+    JasonRetrigger.Stop(skillName)
+    JasonRetrigger.Enabled[skillName] = true
+    local myGen = JasonRetrigger.Gen[skillName]
+
+    JasonRetrigger.Threads[skillName] = task.spawn(function()
+        while JasonRetrigger.Enabled[skillName] and JasonRetrigger.Gen[skillName] == myGen do
+            local folder = GetJasonFolder()
+            local ev = folder and folder:FindFirstChild(skillName)
+            if ev and ev:IsA("RemoteEvent") then
+                pcall(function() ev:FireServer(true) end)
+            end
+            task.wait(interval)
         end
-
-        scanGCForSlasher()
-        local lastScan = os.clock()
-
-        while VD.KILLER_InfLakeMist or VD.KILLER_InfPursuit do
-            if not (toggleFunc and pursuitHandler) and (os.clock() - lastScan >= 2) then
-                scanGCForSlasher()
-                lastScan = os.clock()
-            end
-            if toggleFunc and VD.KILLER_InfLakeMist then
-                KYS_PatchBoolUpvalues(toggleFunc, { 6, 10 }, false)
-            end
-            if pursuitHandler and VD.KILLER_InfPursuit then
-                KYS_PatchBoolUpvalues(pursuitHandler, { 5, 6 }, false)
-            end
-            task.wait(0.1)
+        if JasonRetrigger.Gen[skillName] == myGen then
+            JasonRetrigger.Threads[skillName] = nil
         end
-
-        getgenv().KYS_SlasherCooldownBypassThread = nil
     end)
 end
 
-function KYS_StopSlasherCooldownBypass()
-    pcall(function()
-        local remotes = ReplicatedStorage:FindFirstChild("Remotes")
-        local jason = remotes and remotes:FindFirstChild("Killers") and remotes.Killers:FindFirstChild("Jason")
-        if jason then
-            if not VD.KILLER_InfLakeMist then
-                local lm = jason:FindFirstChild("LakeMist")
-                if lm and lm:IsA("RemoteEvent") then lm:FireServer(false) end
-            end
-            if not VD.KILLER_InfPursuit then
-                local ps = jason:FindFirstChild("Pursuit")
-                if ps and ps:IsA("RemoteEvent") then ps:FireServer(false) end
-            end
+function JasonRetrigger.StopAll()
+    JasonRetrigger.Stop("LakeMist")
+    JasonRetrigger.Stop("Pursuit")
+end
+
+function KYS_StartSlasherCooldownBypass(targetSkill)
+    VD_SyncKillerBypassFlags()
+
+    if targetSkill == "LakeMist" then
+        if VD.KILLER_InfLakeMist then
+            JasonRetrigger.Start("LakeMist", 0.9)
+        else
+            JasonRetrigger.Stop("LakeMist")
         end
-    end)
+    elseif targetSkill == "Pursuit" then
+        if VD.KILLER_InfPursuit then
+            JasonRetrigger.Start("Pursuit", 0.9)
+        else
+            JasonRetrigger.Stop("Pursuit")
+        end
+    else
+        if VD.KILLER_InfLakeMist then
+            JasonRetrigger.Start("LakeMist", 0.9)
+        else
+            JasonRetrigger.Stop("LakeMist")
+        end
+        if VD.KILLER_InfPursuit then
+            JasonRetrigger.Start("Pursuit", 0.9)
+        else
+            JasonRetrigger.Stop("Pursuit")
+        end
+    end
+
+    getgenv().KYS_SlasherCooldownBypassThread = JasonRetrigger.Threads.LakeMist or JasonRetrigger.Threads.Pursuit
+end
+
+function KYS_StopSlasherCooldownBypass(targetSkill)
+    VD_SyncKillerBypassFlags()
+    if targetSkill == "LakeMist" then
+        JasonRetrigger.Stop("LakeMist")
+    elseif targetSkill == "Pursuit" then
+        JasonRetrigger.Stop("Pursuit")
+    else
+        if not VD.KILLER_InfLakeMist then JasonRetrigger.Stop("LakeMist") end
+        if not VD.KILLER_InfPursuit then JasonRetrigger.Stop("Pursuit") end
+    end
+    getgenv().KYS_SlasherCooldownBypassThread = JasonRetrigger.Threads.LakeMist or JasonRetrigger.Threads.Pursuit
 end
 
 function KYS_ToggleFakeAttack(enabled)
@@ -606,7 +630,8 @@ local function VD_StopAllKillerBypass()
     States.KILLER_InfPursuit = false
     VD.KILLER_InfLakeMist = false
     VD.KILLER_InfPursuit = false
-    KYS_StopSlasherCooldownBypass()
+    JasonRetrigger.StopAll()
+    getgenv().KYS_SlasherCooldownBypassThread = nil
     KYS_ToggleFakeAttack(false)
     KYS_StopCureFlaskLaser()
     KYS_StopHiddenCooldownBypass()
@@ -734,7 +759,7 @@ end
 local KYS_AutoAttack
 local LastAutoAttackClock = 0
 
-do -- begin Auto Features scope
+do
     local function getCurrentRoot()
         return GetLocalRoot()
     end
@@ -773,7 +798,7 @@ do -- begin Auto Features scope
             end
         end
     end
-end -- end Auto Features scope
+end
 
 -- ============================================================
 -- BYPASS GATE, FIRST PERSON SURVIVOR, FLEE KILLER & BEAT SURVIVOR
@@ -3442,7 +3467,7 @@ Create("TextLabel", {
     Size = UDim2.new(1, -24, 0, 18),
     Position = UDim2.fromOffset(14, 38),
     BackgroundTransparency = 1,
-    Text = "ESP V2 + Bypass Gate + Killer Combat + 4 Killer Bypass & Flask Laser.",
+    Text = "ESP V2 + Bypass Gate + Killer Combat + Jason Retrigger & Flask Laser.",
     TextColor3 = Theme.TextMuted,
     TextSize = 11,
     Font = Enum.Font.Gotham,
@@ -3654,19 +3679,19 @@ end)
 AddToggle(AbilSec, "Jason Lake Mist Bypass", false, function(s)
     States.KILLER_InfLakeMist = s
     VD.KILLER_InfLakeMist = s
-    if s or States.KILLER_InfPursuit then
-        KYS_StartSlasherCooldownBypass()
+    if s then
+        KYS_StartSlasherCooldownBypass("LakeMist")
     else
-        KYS_StopSlasherCooldownBypass()
+        KYS_StopSlasherCooldownBypass("LakeMist")
     end
 end)
 AddToggle(AbilSec, "Jason Pursuit Bypass", false, function(s)
     States.KILLER_InfPursuit = s
     VD.KILLER_InfPursuit = s
-    if s or States.KILLER_InfLakeMist then
-        KYS_StartSlasherCooldownBypass()
+    if s then
+        KYS_StartSlasherCooldownBypass("Pursuit")
     else
-        KYS_StopSlasherCooldownBypass()
+        KYS_StopSlasherCooldownBypass("Pursuit")
     end
 end)
 AddToggle(AbilSec, "Hidden Leap Bypass", false, function(s)
@@ -4148,8 +4173,11 @@ table.insert(SurvivorConnections, RunService.Heartbeat:Connect(function()
     if VD.KILLER_InfFrenzy and not getgenv().KYS_JeffCooldownBypassThread then
         pcall(KYS_StartJeffCooldownBypass)
     end
-    if (VD.KILLER_InfLakeMist or VD.KILLER_InfPursuit) and not getgenv().KYS_SlasherCooldownBypassThread then
-        pcall(KYS_StartSlasherCooldownBypass)
+    if VD.KILLER_InfLakeMist and not JasonRetrigger.Enabled.LakeMist then
+        pcall(KYS_StartSlasherCooldownBypass, "LakeMist")
+    end
+    if VD.KILLER_InfPursuit and not JasonRetrigger.Enabled.Pursuit then
+        pcall(KYS_StartSlasherCooldownBypass, "Pursuit")
     end
     if VD.KILLER_BypassLeap and not getgenv().KYS_HiddenLeapBypassThread then
         pcall(KYS_StartHiddenCooldownBypass)
