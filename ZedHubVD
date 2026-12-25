@@ -1,5 +1,5 @@
 --[[
-    ZedHub UI - Violence District (Full Fixed - Gate, GenBypass, Jason Retrigger, UI Boot)
+    ZedHub UI - Violence District (Full Fixed - Gate, GenBypass, Jason Retrigger, UI Boot, Custom Masked)
     Theme: Purple Dahlia Transparent (Glass) + Animated Rainbow Border
     Side Pop-up Dropdown (Click Outside to Close) + Floating Serif "Z" Minimize Button
     Mobile Delta Ready + ESP V2 + Pallet Fix + Hook Counter + No Fog + Fullbright + Weather Themes + Auto Parry + Swift Vault + Auto Skillcheck + Pallet Reflex Stun + Camera Engine
@@ -144,6 +144,7 @@ local States = {
     KILLER_BypassLeap = false,
     KILLER_FakeAttack = false,
     KILLER_FlaskLaser = false,
+    KILLER_CustomMasked = "Richard",
     AutoHook = false, DestroyPallets = false,
     AutoKickGen = false, BlockAllVaults = false, AntiBlind = false,
     RemovePalletWrong = false, NoSlowdown = false, BeatKiller = false,
@@ -177,6 +178,7 @@ local VD = {
     KILLER_BypassLeap = false,
     KILLER_FakeAttack = false,
     KILLER_FlaskLaser = false,
+    KILLER_CustomMasked = "Richard",
     AUTO_Attack = false,
     AUTO_AttackRange = 12,
     HITBOX_Enabled = false,
@@ -216,6 +218,63 @@ local function GetLocalRoot()
 end
 
 -- ============================================================
+-- KILLER CUSTOM MASKED (Richard, Tony, Aubrey, Dennis, Graham, Jacket, Richter)
+-- ============================================================
+local CustomMaskedMasks = { "Richard", "Tony", "Aubrey", "Dennis", "Graham", "Jacket", "Richter" }
+local lastMaskTrigger = 0
+
+local function IsKillerRole()
+    if GetRole(LocalPlayer) == "Killer" then
+        return true
+    end
+    local char = LocalPlayer.Character
+    return char and char:GetAttribute("IsKiller") == true
+end
+
+function KYS_ApplyCustomMasked(maskName)
+    if not IsKillerRole() then
+        return false
+    end
+
+    local selectedMask = maskName or VD.KILLER_CustomMasked or States.KILLER_CustomMasked or "Richard"
+    if type(selectedMask) == "table" then
+        selectedMask = selectedMask[1]
+    end
+    if type(selectedMask) ~= "string" or selectedMask == "" then
+        selectedMask = "Richard"
+    end
+
+    VD.KILLER_CustomMasked = selectedMask
+    States.KILLER_CustomMasked = selectedMask
+
+    local remotes = ReplicatedStorage:FindFirstChild("Remotes")
+    local killers = remotes and remotes:FindFirstChild("Killers")
+    local masked = killers and killers:FindFirstChild("Masked")
+    local activatePower = masked and masked:FindFirstChild("Activatepower")
+
+    if activatePower and activatePower:IsA("RemoteEvent") then
+        local ok = pcall(function()
+            activatePower:FireServer(selectedMask)
+        end)
+        return ok
+    end
+    return false
+end
+
+function KYS_ApplyRandomCustomMasked()
+    if os.clock() - lastMaskTrigger < 0.35 then
+        return false
+    end
+    lastMaskTrigger = os.clock()
+
+    local mask = CustomMaskedMasks[math.random(1, #CustomMaskedMasks)]
+    VD.KILLER_CustomMasked = mask
+    States.KILLER_CustomMasked = mask
+    local ok, applied = pcall(KYS_ApplyCustomMasked, mask)
+    return ok and applied == true
+end
+
+-- ============================================================
 -- 4 KILLER COOLDOWN BYPASSES + FAKE ATTACK + CURE FLASK LASER
 -- ============================================================
 getgenv().KYS_AbyssCooldownBypassConnection = nil
@@ -235,6 +294,7 @@ local function VD_SyncKillerBypassFlags()
     VD.KILLER_BypassLeap = States.KILLER_BypassLeap == true
     VD.KILLER_FakeAttack = States.KILLER_FakeAttack == true
     VD.KILLER_FlaskLaser = States.KILLER_FlaskLaser == true
+    VD.KILLER_CustomMasked = States.KILLER_CustomMasked or VD.KILLER_CustomMasked or "Richard"
 end
 
 local function KYS_PatchBoolUpvalues(fn, fallbackIndices, targetBool)
@@ -3467,7 +3527,7 @@ Create("TextLabel", {
     Size = UDim2.new(1, -24, 0, 18),
     Position = UDim2.fromOffset(14, 38),
     BackgroundTransparency = 1,
-    Text = "ESP V2 + Bypass Gate + Killer Combat + Jason Retrigger & Flask Laser.",
+    Text = "ESP V2 + Bypass Gate + Killer Combat + Jason Retrigger, Flask Laser & Custom Masked.",
     TextColor3 = Theme.TextMuted,
     TextSize = 11,
     Font = Enum.Font.Gotham,
@@ -3665,7 +3725,19 @@ AddToggle(CombatSec, "Beat Killer", false, function(s) States.BeatKiller = s end
 
 local AbilSec = CreateAccordion(KillerPage, "Abilities & Map Control", false)
 AddDropdown(AbilSec, "Killer Ability", {"None", "Abyssal Burst", "Hidden Leap", "Jeff Frenzy", "Jason Lake Mist", "Myers Grab", "Fake Attack", "Custom Masked"}, "None", function(v) States.KillerAbility = v end, false)
-AddButton(AbilSec, "Trigger Ability", "Use", true, function() end)
+AddButton(AbilSec, "Trigger Ability", "Use", true, function()
+    if States.KillerAbility == "Custom Masked" then
+        pcall(KYS_ApplyRandomCustomMasked)
+    end
+end)
+AddDropdown(AbilSec, "Custom Mask", CustomMaskedMasks, States.KILLER_CustomMasked, function(v)
+    States.KILLER_CustomMasked = v
+    VD.KILLER_CustomMasked = v
+    pcall(KYS_ApplyCustomMasked, v)
+end, false)
+AddButton(AbilSec, "Random Custom Masked", "Random", true, function()
+    pcall(KYS_ApplyRandomCustomMasked)
+end)
 AddToggle(AbilSec, "Abyss Cooldown Bypass", false, function(s)
     States.KILLER_BypassCooldown = s
     VD.KILLER_BypassCooldown = s
