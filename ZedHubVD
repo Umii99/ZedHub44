@@ -1,5 +1,5 @@
 --[[
-    ZedHub UI - Violence District (Full Fixed - Gate, GenBypass, Jason Retrigger, UI Boot)
+    ZedHub UI - Violence District (Full Fixed - Gate, GenBypass, Jason Retrigger, Beat Killer, UI Boot)
     Theme: Purple Dahlia Transparent (Glass) + Animated Rainbow Border
     Side Pop-up Dropdown (Click Outside to Close) + Floating Serif "Z" Minimize Button
     Mobile Delta Ready + ESP V2 + Pallet Fix + Hook Counter + No Fog + Fullbright + Weather Themes + Auto Parry + Swift Vault + Auto Skillcheck + Pallet Reflex Stun + Camera Engine
@@ -112,7 +112,6 @@ end
 -- VIOLENCE DISTRICT STATES & VD BRIDGE
 -- ============================================================
 local States = {
-    -- Visual & ESP
     ESP_Survivor = false, ESP_Killer = false, ESP_Spectator = false,
     ESP_Items = false, ESP_Nametags = false, ESP_Distance = false,
     ESP_Generator = false, ESP_Hook = false, ESP_Gate = false,
@@ -122,7 +121,6 @@ local States = {
     InfinityZoom = false, NoCutscene = false, GameInfoPanel = false,
     HideSurvivorIcon = false, HookCounter = false,
 
-    -- Survivor
     AutoSkillcheck = false, SkillcheckMode = "Perfect", HideSkillcheckUI = false,
     SwiftVault = false, SwiftVaultV2 = false, VaultSpeed = 1.5,
     PalletReflex = false, AutoDodgeSpear = false,
@@ -133,7 +131,6 @@ local States = {
     FakePerks = false, BypassGate = false, BeatSurvivor = false, FleeKiller = false,
     FleeDistance = 40,
 
-    -- Killer
     AUTO_Attack = false, AUTO_AttackRange = 12,
     HITBOX_Enabled = false, HITBOX_Size = 10,
     KILLER_InfLunge = false,
@@ -149,13 +146,11 @@ local States = {
     RemovePalletWrong = false, NoSlowdown = false, BeatKiller = false,
     TargetLock = false, KillerAbility = "None",
 
-    -- Aim
     Aimbot = false, AimFOV = 120, AimSmooth = 0.2, AimVisCheck = true, AimPrediction = false,
     Crosshair = false, CrosshairStyle = "Dot",
     SpearAimbot = false, SilentSpear = false,
     SilentFlask = false, SilentToF = false, SilentFlashlight = false,
 
-    -- Player & Mapping
     TeleportTarget = "Generator", RadarGUI = false,
     AutoCrouch = false, SpeedHack = false, WalkSpeed = 16,
     JumpHack = false, JumpPower = 50, InfiniteJump = false,
@@ -181,6 +176,8 @@ local VD = {
     AUTO_AttackRange = 12,
     HITBOX_Enabled = false,
     HITBOX_Size = 10,
+    BEAT_Killer = false,
+    _KillerTarget = nil,
     _KystBypassGate = 0,
     _LastFinishPos = nil,
     _BeatSurvivorDone = false,
@@ -402,32 +399,14 @@ end
 
 function KYS_StartSlasherCooldownBypass(targetSkill)
     VD_SyncKillerBypassFlags()
-
     if targetSkill == "LakeMist" then
-        if VD.KILLER_InfLakeMist then
-            JasonRetrigger.Start("LakeMist", 0.9)
-        else
-            JasonRetrigger.Stop("LakeMist")
-        end
+        if VD.KILLER_InfLakeMist then JasonRetrigger.Start("LakeMist", 0.9) else JasonRetrigger.Stop("LakeMist") end
     elseif targetSkill == "Pursuit" then
-        if VD.KILLER_InfPursuit then
-            JasonRetrigger.Start("Pursuit", 0.9)
-        else
-            JasonRetrigger.Stop("Pursuit")
-        end
+        if VD.KILLER_InfPursuit then JasonRetrigger.Start("Pursuit", 0.9) else JasonRetrigger.Stop("Pursuit") end
     else
-        if VD.KILLER_InfLakeMist then
-            JasonRetrigger.Start("LakeMist", 0.9)
-        else
-            JasonRetrigger.Stop("LakeMist")
-        end
-        if VD.KILLER_InfPursuit then
-            JasonRetrigger.Start("Pursuit", 0.9)
-        else
-            JasonRetrigger.Stop("Pursuit")
-        end
+        if VD.KILLER_InfLakeMist then JasonRetrigger.Start("LakeMist", 0.9) else JasonRetrigger.Stop("LakeMist") end
+        if VD.KILLER_InfPursuit then JasonRetrigger.Start("Pursuit", 0.9) else JasonRetrigger.Stop("Pursuit") end
     end
-
     getgenv().KYS_SlasherCooldownBypassThread = JasonRetrigger.Threads.LakeMist or JasonRetrigger.Threads.Pursuit
 end
 
@@ -605,12 +584,8 @@ function KYS_StartHiddenCooldownBypass()
                 scanGC()
                 lastScan = os.clock()
             end
-            if leapFunction then
-                KYS_PatchBoolUpvalues(leapFunction, nil, false)
-            end
-            if m2Function then
-                KYS_PatchBoolUpvalues(m2Function, nil, false)
-            end
+            if leapFunction then KYS_PatchBoolUpvalues(leapFunction, nil, false) end
+            if m2Function then KYS_PatchBoolUpvalues(m2Function, nil, false) end
             task.wait(0.1)
         end
 
@@ -638,7 +613,7 @@ local function VD_StopAllKillerBypass()
 end
 
 -- ============================================================
--- KILLER COMBAT: INFINITE LUNGE, HITBOX EXPAND & AUTO ATTACK
+-- KILLER COMBAT: INFINITE LUNGE, HITBOX EXPAND, AUTO ATTACK & BEAT KILLER
 -- ============================================================
 local VD_OriginalLungeBoost = nil
 local VD_LastCharacter = nil
@@ -665,15 +640,11 @@ function VD_UpdateInfiniteLunge()
             if VD_OriginalLungeBoost == nil then
                 VD_OriginalLungeBoost = currentBoost or 1
             end
-            pcall(function()
-                char:SetAttribute("lungeboost", 999999)
-            end)
+            pcall(function() char:SetAttribute("lungeboost", 999999) end)
         end
     else
         if VD_OriginalLungeBoost ~= nil then
-            pcall(function()
-                char:SetAttribute("lungeboost", VD_OriginalLungeBoost)
-            end)
+            pcall(function() char:SetAttribute("lungeboost", VD_OriginalLungeBoost) end)
             VD_OriginalLungeBoost = nil
         end
     end
@@ -789,13 +760,60 @@ do
                     local pct = tHum.Health / tHum.MaxHealth
                     if pct > 0.25 and (tRoot.Position - root.Position).Magnitude <= VD.AUTO_AttackRange then
                         LastAutoAttackClock = now
-                        pcall(function()
-                            basicAttack:FireServer(false)
-                        end)
+                        pcall(function() basicAttack:FireServer(false) end)
                         break
                     end
                 end
             end
+        end
+    end
+end
+
+local KYS_BeatGameKiller
+do
+    KYS_BeatGameKiller = function()
+        VD.BEAT_Killer = States.BeatKiller == true
+        if not VD.BEAT_Killer or GetRole(LocalPlayer) ~= "Killer" then
+            VD._KillerTarget = nil
+            return
+        end
+
+        local c = LocalPlayer.Character
+        local r = GetLocalRoot()
+        if not c or not r then return end
+
+        local t = VD._KillerTarget
+        local tr = t and t.Character and t.Character:FindFirstChild("HumanoidRootPart")
+        local th = t and t.Character and t.Character:FindFirstChildOfClass("Humanoid")
+        if not (t and IsSurvivor(t) and tr and th and th.MaxHealth > 0 and (th.Health / th.MaxHealth) > 0.25) then
+            t, tr = nil, nil
+            local best = math.huge
+            for _, p in ipairs(Players:GetPlayers()) do
+                if p ~= LocalPlayer and IsSurvivor(p) and p.Character then
+                    local r2 = p.Character:FindFirstChild("HumanoidRootPart")
+                    local h2 = p.Character:FindFirstChildOfClass("Humanoid")
+                    if r2 and h2 and h2.MaxHealth > 0 and (h2.Health / h2.MaxHealth) > 0.25 then
+                        local d = (r2.Position - r.Position).Magnitude
+                        if d < best then best, t, tr = d, p, r2 end
+                    end
+                end
+            end
+            VD._KillerTarget = t
+        end
+        if not (t and tr) then return end
+
+        for _, p in ipairs(c:GetDescendants()) do
+            if p:IsA("BasePart") then p.CanCollide = false end
+        end
+
+        local d = r.Position - tr.Position
+        d = d.Magnitude > 1e-4 and d.Unit or Vector3.new(1, 0, 0)
+        r.CFrame = CFrame.new(tr.Position + d * 3 + Vector3.new(0, 1, 0), tr.Position)
+
+        local ba = ReplicatedStorage:FindFirstChild("Remotes")
+        ba = ba and ba:FindFirstChild("Attacks") and ba.Attacks:FindFirstChild("BasicAttack")
+        if ba and ba:IsA("RemoteEvent") then
+            pcall(function() ba:FireServer(false) end)
         end
     end
 end
@@ -806,15 +824,10 @@ end
 local function VD_SetPartState(part, props)
     if not part or not part:IsA("BasePart") then return end
     if not VD_GateOriginal[part] then
-        VD_GateOriginal[part] = {
-            Transparency = part.Transparency,
-            CanCollide = part.CanCollide,
-        }
+        VD_GateOriginal[part] = { Transparency = part.Transparency, CanCollide = part.CanCollide }
     end
     pcall(function()
-        for k, v in pairs(props) do
-            part[k] = v
-        end
+        for k, v in pairs(props) do part[k] = v end
     end)
 end
 
@@ -932,8 +945,7 @@ end)
 local function VD_RunFleeKiller()
     VD.SURV_FleeKiller = States.FleeKiller == true
     VD.SURV_FleeDistance = tonumber(States.FleeDistance) or 40
-    if not VD.SURV_FleeKiller then return end
-    if GetRole(LocalPlayer) == "Killer" then return end
+    if not VD.SURV_FleeKiller or GetRole(LocalPlayer) == "Killer" then return end
 
     local char = LocalPlayer.Character
     local root = char and char:FindFirstChild("HumanoidRootPart")
@@ -979,16 +991,13 @@ end
 
 function VD_RunBeatSurvivor()
     local finishPart, exitPos = FindExitTarget()
-    if not exitPos then return end
-    if VD._BeatSurvivorDone then return end
+    if not exitPos or VD._BeatSurvivorDone then return end
 
     VD._BeatSurvivorDone = true
     VD._LastFinishPos = exitPos
 
     task.spawn(function()
-        task.delay(4, function()
-            VD._BeatSurvivorDone = false
-        end)
+        task.delay(4, function() VD._BeatSurvivorDone = false end)
 
         for i = 1, 10 do
             local char = LocalPlayer.Character
@@ -1000,11 +1009,8 @@ function VD_RunBeatSurvivor()
                 local gameFold = remotes and remotes:FindFirstChild("Game")
                 local event = gameFold and gameFold:FindFirstChild("PlayerActionEvent")
                 if event then
-                    if event:IsA("RemoteEvent") then
-                        event:FireServer("ESCAPED", 200)
-                    elseif event:IsA("BindableEvent") then
-                        event:Fire("ESCAPED", 200)
-                    end
+                    if event:IsA("RemoteEvent") then event:FireServer("ESCAPED", 200)
+                    elseif event:IsA("BindableEvent") then event:Fire("ESCAPED", 200) end
                 end
             end)
 
@@ -1066,10 +1072,7 @@ local function RemoveFog()
             for _, obj in ipairs(map:GetDescendants()) do
                 if obj.Name:lower():find("fog") or obj:IsA("Atmosphere") or obj:IsA("BloomEffect") or obj:IsA("BlurEffect") or obj:IsA("ColorCorrectionEffect") then
                     if not getgenv().KYS_FogCache[obj] then
-                        getgenv().KYS_FogCache[obj] = {
-                            enabled = obj:IsA("PostEffect") and obj.Enabled or true,
-                            parent = obj.Parent,
-                        }
+                        getgenv().KYS_FogCache[obj] = { enabled = obj:IsA("PostEffect") and obj.Enabled or true, parent = obj.Parent }
                     end
                     if obj:IsA("PostEffect") then obj.Enabled = false else obj.Parent = nil end
                 end
@@ -1080,11 +1083,7 @@ local function RemoveFog()
         for _, obj in ipairs(Lighting:GetChildren()) do
             if obj.Name ~= "VD_WeatherAtmosphere" and (obj:IsA("Atmosphere") or obj.Name:lower():find("fog")) then
                 if not getgenv().KYS_FogCache[obj] then
-                    getgenv().KYS_FogCache[obj] = {
-                        enabled = true,
-                        parent = obj.Parent,
-                        density = obj:IsA("Atmosphere") and obj.Density or nil,
-                    }
+                    getgenv().KYS_FogCache[obj] = { enabled = true, parent = obj.Parent, density = obj:IsA("Atmosphere") and obj.Density or nil }
                 end
                 if obj:IsA("Atmosphere") then obj.Density = 0 else obj.Parent = nil end
             end
@@ -1098,14 +1097,8 @@ local function RestoreFog()
     pcall(function()
         for obj, data in pairs(getgenv().KYS_FogCache) do
             if obj and data.parent then
-                if obj:IsA("PostEffect") then
-                    obj.Enabled = data.enabled
-                else
-                    obj.Parent = data.parent
-                    if obj:IsA("Atmosphere") and data.density ~= nil then
-                        obj.Density = data.density
-                    end
-                end
+                if obj:IsA("PostEffect") then obj.Enabled = data.enabled
+                else obj.Parent = data.parent; if obj:IsA("Atmosphere") and data.density ~= nil then obj.Density = data.density end end
             end
         end
         getgenv().KYS_FogCache = {}
@@ -1114,7 +1107,8 @@ local function RestoreFog()
     end)
 end
 
-local KYS_WeatherPresets = {
+-- Dipindahkan ke getgenv() untuk menghemat slot local/upvalue chunk di Delta
+getgenv().VD_WeatherPresets = {
     ["Default"] = {},
     ["Christmas (Snow)"] = {
         Lighting = { FogColor = Color3.fromRGB(150, 180, 220), FogEnd = 200, ClockTime = 8, OutdoorAmbient = Color3.fromRGB(100, 120, 150) },
@@ -1190,7 +1184,8 @@ local function VD_UpdateWeatherAnchor()
 end
 
 local function VD_ApplyWeather(themeName)
-    local theme = KYS_WeatherPresets[themeName] or KYS_WeatherPresets["Default"]
+    local presets = getgenv().VD_WeatherPresets
+    local theme = (presets and (presets[themeName] or presets["Default"])) or {}
 
     if getgenv().VD_CurrentSky and getgenv().VD_CurrentSky.Parent then getgenv().VD_CurrentSky:Destroy() end
     getgenv().VD_CurrentSky = nil
@@ -1218,9 +1213,7 @@ local function VD_ApplyWeather(themeName)
     end
 
     if theme.Lighting then
-        for k, v in pairs(theme.Lighting) do
-            pcall(function() Lighting[k] = v end)
-        end
+        for k, v in pairs(theme.Lighting) do pcall(function() Lighting[k] = v end) end
     else
         if not States.Fullbright and not States.NoFog then
             Lighting.Brightness = originalLighting.Brightness
@@ -1273,9 +1266,7 @@ local function VD_ApplyWeather(themeName)
         getgenv().VD_ParticleAnchor = anchor
 
         if theme.Particle.Texture then
-            task.spawn(function()
-                pcall(function() ContentProvider:PreloadAsync({ pe }) end)
-            end)
+            task.spawn(function() pcall(function() ContentProvider:PreloadAsync({ pe }) end) end)
         end
 
         pcall(VD_UpdateWeatherAnchor)
@@ -1299,9 +1290,7 @@ local function KYS_UpdateHookCounter(enabled)
                         local counter = imageLabel:FindFirstChild("Counter")
                         if counter then
                             pcall(function()
-                                if counter.Visible ~= enabled then
-                                    counter.Visible = enabled
-                                end
+                                if counter.Visible ~= enabled then counter.Visible = enabled end
                             end)
                         end
 
@@ -1312,10 +1301,7 @@ local function KYS_UpdateHookCounter(enabled)
                             local playerName = textLabel.Text
                             local player = nil
                             for _, p in ipairs(Players:GetPlayers()) do
-                                if p.Name == playerName or p.DisplayName == playerName then
-                                    player = p
-                                    break
-                                end
+                                if p.Name == playerName or p.DisplayName == playerName then player = p; break end
                             end
 
                             local hookCount = 0
@@ -1344,18 +1330,12 @@ local function KYS_UpdateHookCounter(enabled)
                                 customLabel.TextColor3 = Color3.fromRGB(255, 75, 75)
                             else
                                 customLabel.Text = "Hooks: " .. tostring(hookCount)
-                                if hookCount == 2 then
-                                    customLabel.TextColor3 = Color3.fromRGB(255, 140, 0)
-                                elseif hookCount == 1 then
-                                    customLabel.TextColor3 = Color3.fromRGB(255, 215, 0)
-                                else
-                                    customLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
-                                end
+                                if hookCount == 2 then customLabel.TextColor3 = Color3.fromRGB(255, 140, 0)
+                                elseif hookCount == 1 then customLabel.TextColor3 = Color3.fromRGB(255, 215, 0)
+                                else customLabel.TextColor3 = Color3.fromRGB(255, 255, 255) end
                             end
-                        else
-                            if customLabel then
-                                customLabel.Visible = false
-                            end
+                        elseif customLabel then
+                            customLabel.Visible = false
                         end
                     end
                 end
@@ -1379,9 +1359,7 @@ local ESP_Running = true
 local function ClearParryConnections(kChar)
     local list = ParryConnections[kChar]
     if list then
-        for _, conn in ipairs(list) do
-            pcall(function() conn:Disconnect() end)
-        end
+        for _, conn in ipairs(list) do pcall(function() conn:Disconnect() end) end
         ParryConnections[kChar] = nil
     end
     ParryAttached[kChar] = nil
@@ -1434,15 +1412,10 @@ local function ExecuteParry()
     ParryLastTrigger = now
 
     local parryRemote = GetParryRemote()
-    if parryRemote then
-        pcall(function()
-            parryRemote:FireServer()
-        end)
-    end
+    if parryRemote then pcall(function() parryRemote:FireServer() end) end
 
     pcall(function()
-        if mouse2click then
-            mouse2click()
+        if mouse2click then mouse2click()
         elseif VirtualInputManager then
             VirtualInputManager:SendMouseButtonEvent(0, 0, 1, true, game, 0)
             task.wait(0.01)
@@ -1460,18 +1433,11 @@ local function ListenToParryResult()
 
         if parryResultRemote then
             parryResultRemote.OnClientEvent:Connect(function(arg1, arg2)
-                if arg1 == false then
-                    ResetParryState()
-                    return
-                end
+                if arg1 == false then ResetParryState(); return end
                 local cdDur = math.clamp(tonumber(arg2) or 1.2, 0.5, 90)
                 States.ParryCooldown = true
-                if ParryCooldownThread then
-                    pcall(function() task.cancel(ParryCooldownThread) end)
-                end
-                ParryCooldownThread = task.delay(cdDur, function()
-                    States.ParryCooldown = false
-                end)
+                if ParryCooldownThread then pcall(function() task.cancel(ParryCooldownThread) end) end
+                ParryCooldownThread = task.delay(cdDur, function() States.ParryCooldown = false end)
             end)
         end
     end)
@@ -1484,9 +1450,7 @@ local function EvaluateParryTrack(kChar, track)
     if IsSpectatorRole() then return end
 
     local animId = track and track.Animation and track.Animation.AnimationId or ""
-    if next(VD_ATTACK_ANIMS) ~= nil and not VD_ATTACK_ANIMS[animId] then
-        return
-    end
+    if next(VD_ATTACK_ANIMS) ~= nil and not VD_ATTACK_ANIMS[animId] then return end
 
     local myChar = LocalPlayer.Character
     if IsDowned(myChar) or not IsSafeToParry(myChar) then return end
@@ -1531,9 +1495,7 @@ local function EvaluateParryTrack(kChar, track)
         local flatDelta = myPosFlat - kPosFlat
         if flatDelta.Magnitude > 0 then
             local kLookFlat = Vector3.new(kHRP.CFrame.LookVector.X, 0, kHRP.CFrame.LookVector.Z)
-            if kLookFlat.Magnitude > 0 and kLookFlat.Unit:Dot(flatDelta.Unit) < 0.55 then
-                return
-            end
+            if kLookFlat.Magnitude > 0 and kLookFlat.Unit:Dot(flatDelta.Unit) < 0.55 then return end
         end
         ExecuteParry()
     end
@@ -1551,27 +1513,18 @@ local function AttachParrySensor(kChar)
     if not animator then return end
 
     table.insert(ParryConnections[kChar], humanoid.ChildAdded:Connect(function(child)
-        if child:IsA("Animator") then
-            ClearParryConnections(kChar)
-            task.defer(AttachParrySensor, kChar)
-        end
+        if child:IsA("Animator") then ClearParryConnections(kChar); task.defer(AttachParrySensor, kChar) end
     end))
-
     table.insert(ParryConnections[kChar], kChar.AncestryChanged:Connect(function(_, parent)
-        if not parent then
-            ClearParryConnections(kChar)
-        end
+        if not parent then ClearParryConnections(kChar) end
     end))
-
     table.insert(ParryConnections[kChar], animator.AnimationPlayed:Connect(function(track)
         EvaluateParryTrack(kChar, track)
     end))
 end
 
 local function TryAttachParry(p)
-    if p ~= LocalPlayer and GetRole(p) == "Killer" and p.Character then
-        AttachParrySensor(p.Character)
-    end
+    if p ~= LocalPlayer and GetRole(p) == "Killer" and p.Character then AttachParrySensor(p.Character) end
 end
 
 local function SetupParryPlayer(p)
@@ -1600,7 +1553,6 @@ local function UpdateCameraFOV()
     local cam = workspace.CurrentCamera
     if not cam then return end
     local targetFOV = tonumber(States.CameraFOV) or 70
-
     if targetFOV ~= 70 then
         if not getgenv().KYS_FOVWasActive then
             getgenv().KYS_OriginalFOV = cam.FieldOfView
@@ -1608,9 +1560,7 @@ local function UpdateCameraFOV()
         end
         cam.FieldOfView = math.clamp(targetFOV, 30, 120)
     elseif getgenv().KYS_FOVWasActive then
-        if getgenv().KYS_OriginalFOV then
-            cam.FieldOfView = getgenv().KYS_OriginalFOV
-        end
+        if getgenv().KYS_OriginalFOV then cam.FieldOfView = getgenv().KYS_OriginalFOV end
         getgenv().KYS_OriginalFOV = nil
         getgenv().KYS_FOVWasActive = false
     end
@@ -1622,7 +1572,6 @@ local function UpdateThirdPerson()
     local shouldBeActive = States.ThirdPersonKiller and GetRole(LocalPlayer) == "Killer"
     local char = LocalPlayer.Character
     local hum = char and char:FindFirstChildOfClass("Humanoid")
-
     if shouldBeActive then
         if not getgenv().KYS_ThirdPersonWasActive then
             getgenv().KYS_OriginalCameraType = cam.CameraType
@@ -1630,17 +1579,10 @@ local function UpdateThirdPerson()
             getgenv().KYS_ThirdPersonWasActive = true
         end
         cam.CameraType = Enum.CameraType.Custom
-        if hum then
-            hum.CameraOffset = Vector3.new(2, 1, 8)
-        end
+        if hum then hum.CameraOffset = Vector3.new(2, 1, 8) end
     elseif getgenv().KYS_ThirdPersonWasActive then
-        if getgenv().KYS_OriginalCameraType then
-            cam.CameraType = getgenv().KYS_OriginalCameraType
-            getgenv().KYS_OriginalCameraType = nil
-        end
-        if hum then
-            hum.CameraOffset = getgenv().KYS_OriginalCameraOffset or Vector3.new(0, 0, 0)
-        end
+        if getgenv().KYS_OriginalCameraType then cam.CameraType = getgenv().KYS_OriginalCameraType; getgenv().KYS_OriginalCameraType = nil end
+        if hum then hum.CameraOffset = getgenv().KYS_OriginalCameraOffset or Vector3.new(0, 0, 0) end
         getgenv().KYS_OriginalCameraOffset = nil
         getgenv().KYS_ThirdPersonWasActive = false
     end
@@ -1651,16 +1593,13 @@ local function UpdateShiftLock()
     local hum  = char and char:FindFirstChildOfClass("Humanoid")
     local root = char and char:FindFirstChild("HumanoidRootPart")
     local cam  = workspace.CurrentCamera
-
     if States.ShiftLock then
         if not char or not root or not cam then return end
         if hum then hum.AutoRotate = false end
         getgenv().KYS_shiftLockWasActive = true
-
         local flatLook = Vector3.new(cam.CFrame.LookVector.X, 0, cam.CFrame.LookVector.Z)
         if flatLook.Magnitude > 0.001 then
-            local lookUnit = flatLook.Unit
-            root.CFrame = CFrame.new(root.Position, root.Position + lookUnit)
+            root.CFrame = CFrame.new(root.Position, root.Position + flatLook.Unit)
         end
     elseif getgenv().KYS_shiftLockWasActive then
         if hum then hum.AutoRotate = true end
@@ -1703,10 +1642,7 @@ local ItemDisplayNames = {}
 local ItemImageCache = {}
 local WorldReg = { Generator = {}, Hook = {}, Gate = {}, Window = {}, Palletwrong = {}, SCPZombie = {} }
 
-local function ValidPart(p)
-    return p and p.Parent and p:IsA("BasePart")
-end
-
+local function ValidPart(p) return p and p.Parent and p:IsA("BasePart") end
 local function FirstBasePart(inst)
     if not inst or not inst.Parent then return nil end
     if inst:IsA("BasePart") then return inst end
@@ -1735,23 +1671,17 @@ end
 
 local function GetItemImageId(itemName)
     if not itemName then return nil end
-    if ItemImageCache[itemName] ~= nil then
-        return ItemImageCache[itemName] or nil
-    end
-
+    if ItemImageCache[itemName] ~= nil then return ItemImageCache[itemName] or nil end
     local itemsFolder = ReplicatedStorage:FindFirstChild("Items")
     local itemObj = itemsFolder and itemsFolder:FindFirstChild(itemName)
     local texId = nil
-
     if itemObj then
-        if itemObj:IsA("Decal") or itemObj:IsA("Texture") then
-            texId = itemObj.Texture
+        if itemObj:IsA("Decal") or itemObj:IsA("Texture") then texId = itemObj.Texture
         else
             local tex = itemObj:FindFirstChildWhichIsA("Decal", true) or itemObj:FindFirstChildWhichIsA("Texture", true)
             if tex then texId = tex.Texture end
         end
     end
-
     ItemImageCache[itemName] = texId or false
     return texId
 end
@@ -1780,75 +1710,55 @@ local function GetGeneratorLabel(model)
     local pct = tonumber(model:GetAttribute("RepairProgress")) or 0
     if pct >= 0 and pct <= 1.001 then pct = pct * 100 end
     pct = math.clamp(pct, 0, 100)
-
     local repairers = tonumber(model:GetAttribute("PlayersRepairingCount")) or 0
     local paused = model:GetAttribute("ProgressPaused") == true
     local kickcount = tonumber(model:GetAttribute("kickcount")) or 0
     local abyss50 = model:GetAttribute("Abyss50Triggered") == true
-
     local parts = { "Gen " .. tostring(math.floor(pct + 0.5)) .. "%" }
     if repairers > 0 then table.insert(parts, "(" .. repairers .. "p)") end
     if paused then table.insert(parts, "Pause") end
     if abyss50 then table.insert(parts, "Warn") end
     if kickcount > 0 then table.insert(parts, "K:" .. kickcount) end
-
     return table.concat(parts, " "), Color3.fromHSV(math.clamp((pct / 100) * 0.33, 0, 0.33), 1, 1)
 end
 
 local function IsPalletDestroyed(model)
     if not model or not model.Parent then return true end
     local ok, broken = pcall(function()
-        return model:GetAttribute("Destroyed")
-            or model:GetAttribute("Broken")
-            or model:GetAttribute("IsBroken")
+        return model:GetAttribute("Destroyed") or model:GetAttribute("Broken") or model:GetAttribute("IsBroken")
     end)
     if ok and broken then return true end
     return model:FindFirstChildWhichIsA("BasePart", true) == nil
 end
 
 local function GetPalletLabel(model)
-    if IsPalletDestroyed(model) then
-        return "Pallet (destroyed)", Color3.fromRGB(160, 160, 160)
-    end
-
+    if IsPalletDestroyed(model) then return "Pallet (destroyed)", Color3.fromRGB(160, 160, 160) end
     local okDrop, dropped = pcall(function() return model:GetAttribute("Dropped") end)
     local okDown, down = pcall(function() return model:GetAttribute("Down") end)
     local okState, state = pcall(function() return model:GetAttribute("State") end)
     local stateStr = okState and tostring(state):lower() or ""
-
-    if stateStr:find("slide") then
-        return "Pallet (slide)", Color3.fromRGB(250, 204, 21)
+    if stateStr:find("slide") then return "Pallet (slide)", Color3.fromRGB(250, 204, 21)
     elseif (okDrop and dropped == true) or (okDown and down == true) or stateStr:find("drop") or stateStr:find("down") then
         return "Pallet (down)", Color3.fromRGB(255, 95, 65)
     end
-
     local slidePt = model:FindFirstChild("PalletPointSlide", true)
-    if slidePt and slidePt:IsA("BasePart") and slidePt.Transparency < 1 then
-        return "Pallet (down)", Color3.fromRGB(255, 95, 65)
-    end
-
+    if slidePt and slidePt:IsA("BasePart") and slidePt.Transparency < 1 then return "Pallet (down)", Color3.fromRGB(255, 95, 65) end
     return "Pallet", ESP_Colors.Palletwrong
 end
 
 local function IsSurvivorHooked(plr)
     if not plr or not plr.Character then return false end
     local char = plr.Character
-
     for _, attr in ipairs({"IsHooked", "Hooked", "OnHook", "BeingHooked"}) do
         local ok1, v1 = pcall(function() return char:GetAttribute(attr) end)
         local ok2, v2 = pcall(function() return plr:GetAttribute(attr) end)
-        if (ok1 and v1 == true) or (ok2 and v2 == true) then
-            return true
-        end
+        if (ok1 and v1 == true) or (ok2 and v2 == true) then return true end
     end
-
     local root = char:FindFirstChild("HumanoidRootPart")
     if root then
         for hookModel, hookPart in pairs(WorldReg.Hook) do
             if hookModel and hookModel.Parent and ValidPart(hookPart) then
-                if (root.Position - hookPart.Position).Magnitude <= 4.5 then
-                    return true
-                end
+                if (root.Position - hookPart.Position).Magnitude <= 4.5 then return true end
             end
         end
     end
@@ -1881,16 +1791,10 @@ end
 local function ApplyESP(adornee, tagPart, color, labelText, showTag, showDist, isPlayer, plrObj)
     if not adornee or not adornee.Parent then return end
     local data = ESP_Objects[adornee]
-    if not data then
-        data = {}
-        ESP_Objects[adornee] = data
-    end
+    if not data then data = {}; ESP_Objects[adornee] = data end
 
     if not data.Highlight or not data.Highlight.Parent then
-        data.Highlight = Create("Highlight", {
-            Name = "ZedHL",
-            DepthMode = Enum.HighlightDepthMode.AlwaysOnTop,
-        }, ESP_Folder)
+        data.Highlight = Create("Highlight", { Name = "ZedHL", DepthMode = Enum.HighlightDepthMode.AlwaysOnTop }, ESP_Folder)
     end
     data.Highlight.Adornee = adornee
     data.Highlight.FillColor = color
@@ -1901,21 +1805,12 @@ local function ApplyESP(adornee, tagPart, color, labelText, showTag, showDist, i
     if (showTag or showDist) and ValidPart(tagPart) then
         if not data.Billboard or not data.Billboard.Parent then
             local bb = Create("BillboardGui", {
-                Name = "ZedTag",
-                AlwaysOnTop = true,
-                LightInfluence = 0,
-                MaxDistance = 0,
-                Size = UDim2.fromOffset(200, 22),
-                StudsOffset = Vector3.new(0, 2.65, 0),
+                Name = "ZedTag", AlwaysOnTop = true, LightInfluence = 0, MaxDistance = 0,
+                Size = UDim2.fromOffset(200, 22), StudsOffset = Vector3.new(0, 2.65, 0),
             }, ESP_Folder)
             Create("TextLabel", {
-                Name = "Label",
-                Size = UDim2.fromScale(1, 1),
-                BackgroundTransparency = 1,
-                Font = Enum.Font.GothamBold,
-                TextSize = 11,
-                TextStrokeTransparency = 0.45,
-                TextStrokeColor3 = Color3.new(0, 0, 0),
+                Name = "Label", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1,
+                Font = Enum.Font.GothamBold, TextSize = 11, TextStrokeTransparency = 0.45, TextStrokeColor3 = Color3.new(0, 0, 0),
             }, bb)
             data.Billboard = bb
         end
@@ -1923,13 +1818,9 @@ local function ApplyESP(adornee, tagPart, color, labelText, showTag, showDist, i
         local myRoot = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
         local distStr = (showDist and myRoot) and (" [" .. math.floor((myRoot.Position - tagPart.Position).Magnitude) .. "m]") or ""
         local lbl = data.Billboard:FindFirstChild("Label")
-        if lbl then
-            lbl.TextColor3 = color
-            lbl.Text = (showTag and labelText or "") .. distStr
-        end
+        if lbl then lbl.TextColor3 = color; lbl.Text = (showTag and labelText or "") .. distStr end
     elseif data.Billboard then
-        data.Billboard:Destroy()
-        data.Billboard = nil
+        data.Billboard:Destroy(); data.Billboard = nil
     end
 
     if isPlayer and plrObj and States.ESP_Items and GetRole(plrObj) == "Survivor" then
@@ -1939,76 +1830,51 @@ local function ApplyESP(adornee, tagPart, color, labelText, showTag, showDist, i
         if ValidPart(torso) and imageId then
             if not data.ItemIcon or not data.ItemIcon.Parent then
                 local icon = Create("BillboardGui", {
-                    Name = "ZedItem",
-                    AlwaysOnTop = true,
-                    LightInfluence = 0,
-                    MaxDistance = 0,
-                    Size = UDim2.fromOffset(22, 22),
-                    StudsOffset = Vector3.new(0, 0, -1.6),
+                    Name = "ZedItem", AlwaysOnTop = true, LightInfluence = 0, MaxDistance = 0,
+                    Size = UDim2.fromOffset(22, 22), StudsOffset = Vector3.new(0, 0, -1.6),
                 }, ESP_Folder)
-                Create("ImageLabel", {
-                    Name = "Img",
-                    Size = UDim2.fromScale(1, 1),
-                    BackgroundTransparency = 1,
-                }, icon)
+                Create("ImageLabel", { Name = "Img", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1 }, icon)
                 data.ItemIcon = icon
             end
             data.ItemIcon.Adornee = torso
             local img = data.ItemIcon:FindFirstChild("Img")
             if img then img.Image = imageId end
         elseif data.ItemIcon then
-            data.ItemIcon:Destroy()
-            data.ItemIcon = nil
+            data.ItemIcon:Destroy(); data.ItemIcon = nil
         end
     elseif data.ItemIcon then
-        data.ItemIcon:Destroy()
-        data.ItemIcon = nil
+        data.ItemIcon:Destroy(); data.ItemIcon = nil
     end
 end
 
 -- ============================================================
--- WORLD REGISTRY (Event-Driven + BasePart Late-Load + Map/Map1)
+-- WORLD REGISTRY
 -- ============================================================
-local ValidCats = {
-    Generator = "Generator",
-    Hook = "Hook",
-    Gate = "Gate",
-    Window = "Window",
-    Palletwrong = "Palletwrong",
-    Pallet = "Palletwrong",
-}
+local ValidCats = { Generator = "Generator", Hook = "Hook", Gate = "Gate", Window = "Window", Palletwrong = "Palletwrong", Pallet = "Palletwrong" }
 
 local function TryRegisterModel(model)
     if not model or not model:IsA("Model") then return end
     local cat = ValidCats[model.Name]
     if not cat then
         local lower = model.Name:lower()
-        if lower:find("scp") or lower:find("zombie") then
-            cat = "SCPZombie"
-        elseif lower:find("pallet") then
-            cat = "Palletwrong"
-        end
+        if lower:find("scp") or lower:find("zombie") then cat = "SCPZombie"
+        elseif lower:find("pallet") then cat = "Palletwrong" end
     end
     if cat and not WorldReg[cat][model] then
         local part = PickWorldPart(model, cat)
-        if ValidPart(part) then
-            WorldReg[cat][model] = part
-        end
+        if ValidPart(part) then WorldReg[cat][model] = part end
     end
 end
 
 local function RegisterWorldObj(obj)
     if not obj or not obj.Parent then return end
-    if obj:IsA("Model") then
-        TryRegisterModel(obj)
+    if obj:IsA("Model") then TryRegisterModel(obj)
     elseif obj:IsA("BasePart") then
         local parent = obj.Parent
         while parent and parent ~= workspace do
             if parent:IsA("Model") then
                 TryRegisterModel(parent)
-                if ValidCats[parent.Name] or parent.Name:lower():find("pallet") then
-                    break
-                end
+                if ValidCats[parent.Name] or parent.Name:lower():find("pallet") then break end
             end
             parent = parent.Parent
         end
@@ -2022,51 +1888,35 @@ local function ScanMapRoots()
     if m1 then table.insert(roots, m1) end
     if m2 then table.insert(roots, m2) end
     if #roots == 0 then table.insert(roots, workspace) end
-
     for _, root in ipairs(roots) do
-        for _, obj in ipairs(root:GetDescendants()) do
-            RegisterWorldObj(obj)
-        end
+        for _, obj in ipairs(root:GetDescendants()) do RegisterWorldObj(obj) end
     end
 end
 
 ScanMapRoots()
 local DescAddedConn = workspace.DescendantAdded:Connect(function(obj)
     RegisterWorldObj(obj)
-    if obj:IsA("Folder") and (obj.Name == "Map" or obj.Name == "Map1") then
-        task.delay(0.5, ScanMapRoots)
-    end
+    if obj:IsA("Folder") and (obj.Name == "Map" or obj.Name == "Map1") then task.delay(0.5, ScanMapRoots) end
 end)
-
 local DescRemovedConn = workspace.DescendantRemoving:Connect(function(obj)
     for _, tbl in pairs(WorldReg) do
-        if tbl[obj] then
-            ClearESP(obj)
-            tbl[obj] = nil
-        end
+        if tbl[obj] then ClearESP(obj); tbl[obj] = nil end
     end
 end)
 
 -- ============================================================
--- 5 INTEGRATED MODULES: FAKE GEN, FAKE PARRY, ANTI KNOCK, AUTO DODGE SPEAR, BYPASS GEN
+-- 5 INTEGRATED MODULES
 -- ============================================================
 getgenv().KYS_FakeGenTrack = nil
-local FakeGenData = {
-    UI = nil, Button = nil, DragLocked = false, Dragging = false,
-    DragStart = nil, DragStartPos = nil, InputConn = nil,
-}
+local FakeGenData = { UI = nil, Button = nil, DragLocked = false, Dragging = false, DragStart = nil, DragStartPos = nil, InputConn = nil }
 
 local function SetFakeGenButtonState(active)
     if not FakeGenData.Button then return end
-    FakeGenData.Button.BackgroundColor3 = active
-        and Color3.fromRGB(80, 180, 100)
-        or Color3.fromRGB(20, 30, 0)
+    FakeGenData.Button.BackgroundColor3 = active and Color3.fromRGB(80, 180, 100) or Color3.fromRGB(20, 30, 0)
 end
 
 local function SyncFakeGenVisibility()
-    if FakeGenData.Button then
-        FakeGenData.Button.Visible = (States.FakeGenerator == true)
-    end
+    if FakeGenData.Button then FakeGenData.Button.Visible = (States.FakeGenerator == true) end
     if not States.FakeGenerator and getgenv().KYS_FakeGenTrack then
         pcall(function() getgenv().KYS_FakeGenTrack:Stop() end)
         getgenv().KYS_FakeGenTrack = nil
@@ -2075,10 +1925,7 @@ local function SyncFakeGenVisibility()
 end
 
 function VD_ToggleFakeGen()
-    if not States.FakeGenerator then
-        SyncFakeGenVisibility()
-        return
-    end
+    if not States.FakeGenerator then SyncFakeGenVisibility(); return end
     if getgenv().KYS_FakeGenTrack then
         pcall(function() getgenv().KYS_FakeGenTrack:Stop() end)
         getgenv().KYS_FakeGenTrack = nil
@@ -2105,88 +1952,45 @@ local function setupFakeGenBtn()
     local gui = LocalPlayer:WaitForChild("PlayerGui")
     local oldUI = gui:FindFirstChild("FakeGenUI")
     if oldUI then oldUI:Destroy() end
-    if FakeGenData.InputConn then
-        FakeGenData.InputConn:Disconnect()
-        FakeGenData.InputConn = nil
-    end
+    if FakeGenData.InputConn then FakeGenData.InputConn:Disconnect(); FakeGenData.InputConn = nil end
 
     local screenGui = Instance.new("ScreenGui")
-    screenGui.Name = "FakeGenUI"
-    screenGui.ResetOnSpawn = false
-    screenGui.IgnoreGuiInset = true
-    screenGui.Parent = gui
+    screenGui.Name = "FakeGenUI"; screenGui.ResetOnSpawn = false; screenGui.IgnoreGuiInset = true; screenGui.Parent = gui
 
     local btn = Instance.new("ImageButton")
-    btn.Name = "FakeGenButton"
-    btn.Size = UDim2.new(0, 60, 0, 60)
-    btn.Position = UDim2.new(0.4, 0, 0.75, 0)
-    btn.AnchorPoint = Vector2.new(0.5, 0.5)
-    btn.BackgroundColor3 = Color3.fromRGB(20, 30, 0)
-    btn.BackgroundTransparency = 0.15
-    btn.AutoButtonColor = true
-    btn.Visible = States.FakeGenerator == true
-    btn.ZIndex = 10
-    btn.Parent = screenGui
-
+    btn.Name = "FakeGenButton"; btn.Size = UDim2.new(0, 60, 0, 60); btn.Position = UDim2.new(0.4, 0, 0.75, 0)
+    btn.AnchorPoint = Vector2.new(0.5, 0.5); btn.BackgroundColor3 = Color3.fromRGB(20, 30, 0); btn.BackgroundTransparency = 0.15
+    btn.AutoButtonColor = true; btn.Visible = States.FakeGenerator == true; btn.ZIndex = 10; btn.Parent = screenGui
     Instance.new("UICorner", btn).CornerRadius = UDim.new(1, 0)
-    local stroke = Instance.new("UIStroke", btn)
-    stroke.Color = Color3.fromRGB(150, 255, 70)
-    stroke.Thickness = 2
-    stroke.Transparency = 0.2
-
-    local lbl = Instance.new("TextLabel", btn)
-    lbl.Size = UDim2.new(1, 0, 1, 0)
-    lbl.BackgroundTransparency = 1
-    lbl.Text = "FAKE\nGEN"
-    lbl.TextColor3 = Color3.fromRGB(200, 255, 150)
-    lbl.TextScaled = true
-    lbl.Font = Enum.Font.GothamBlack
-    lbl.ZIndex = 11
+    local stroke = Instance.new("UIStroke", btn); stroke.Color = Color3.fromRGB(150, 255, 70); stroke.Thickness = 2; stroke.Transparency = 0.2
+    local lbl = Instance.new("TextLabel", btn); lbl.Size = UDim2.new(1, 0, 1, 0); lbl.BackgroundTransparency = 1
+    lbl.Text = "FAKE\nGEN"; lbl.TextColor3 = Color3.fromRGB(200, 255, 150); lbl.TextScaled = true; lbl.Font = Enum.Font.GothamBlack; lbl.ZIndex = 11
 
     btn.InputBegan:Connect(function(input)
         if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
             if FakeGenData.DragLocked then return end
-            FakeGenData.Dragging = true
-            FakeGenData.DragStart = input.Position
-            FakeGenData.DragStartPos = btn.Position
+            FakeGenData.Dragging = true; FakeGenData.DragStart = input.Position; FakeGenData.DragStartPos = btn.Position
         end
     end)
-
     FakeGenData.InputConn = UserInputService.InputChanged:Connect(function(input)
-        if FakeGenData.Dragging and not FakeGenData.DragLocked
-            and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+        if FakeGenData.Dragging and not FakeGenData.DragLocked and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
             local delta = input.Position - FakeGenData.DragStart
-            btn.Position = UDim2.new(
-                FakeGenData.DragStartPos.X.Scale, FakeGenData.DragStartPos.X.Offset + delta.X,
-                FakeGenData.DragStartPos.Y.Scale, FakeGenData.DragStartPos.Y.Offset + delta.Y
-            )
+            btn.Position = UDim2.new(FakeGenData.DragStartPos.X.Scale, FakeGenData.DragStartPos.X.Offset + delta.X, FakeGenData.DragStartPos.Y.Scale, FakeGenData.DragStartPos.Y.Offset + delta.Y)
         end
     end)
-
     btn.InputEnded:Connect(function(input)
-        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-            FakeGenData.Dragging = false
-        end
+        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then FakeGenData.Dragging = false end
     end)
-
     btn.MouseButton1Click:Connect(VD_ToggleFakeGen)
-
-    FakeGenData.UI = screenGui
-    FakeGenData.Button = btn
+    FakeGenData.UI = screenGui; FakeGenData.Button = btn
 end
 
 local FakeParryAnimations = {
-    Enten = "rbxassetid://127096285501517",
-    Stopwatch = "rbxassetid://81793464499285",
-    Fih = "rbxassetid://123307242865945",
-    BloodShield = "rbxassetid://75939529748815",
+    Enten = "rbxassetid://127096285501517", Stopwatch = "rbxassetid://81793464499285",
+    Fih = "rbxassetid://123307242865945", BloodShield = "rbxassetid://75939529748815",
 }
 getgenv().KYS_FakeParryTrack = nil
-
-local FakeParryData = {
-    UI = nil, Button = nil, DragLocked = false, Dragging = false,
-    DragStart = nil, DragStartPos = nil, InputConn = nil,
-}
+local FakeParryData = { UI = nil, Button = nil, DragLocked = false, Dragging = false, DragStart = nil, DragStartPos = nil, InputConn = nil }
 
 function VD_PlayFakeParry()
     pcall(function()
@@ -2194,10 +1998,7 @@ function VD_PlayFakeParry()
         local hum = char and char:FindFirstChildOfClass("Humanoid")
         if not hum then return end
         local animator = hum:FindFirstChildOfClass("Animator") or Instance.new("Animator", hum)
-        if getgenv().KYS_FakeParryTrack then
-            pcall(function() getgenv().KYS_FakeParryTrack:Stop() end)
-            getgenv().KYS_FakeParryTrack = nil
-        end
+        if getgenv().KYS_FakeParryTrack then pcall(function() getgenv().KYS_FakeParryTrack:Stop() end); getgenv().KYS_FakeParryTrack = nil end
         local anim = Instance.new("Animation")
         anim.AnimationId = FakeParryAnimations[States.FakeParryType] or FakeParryAnimations.Enten
         local track = animator:LoadAnimation(anim)
@@ -2208,83 +2009,44 @@ function VD_PlayFakeParry()
 end
 
 local function SyncFakeParryVisibility()
-    if FakeParryData.Button then
-        FakeParryData.Button.Visible = (States.FakeParryEnabled == true)
-    end
+    if FakeParryData.Button then FakeParryData.Button.Visible = (States.FakeParryEnabled == true) end
 end
 
 local function setupFakeParryBtn()
     local gui = LocalPlayer:WaitForChild("PlayerGui")
     local oldUI = gui:FindFirstChild("FakeParryUI")
     if oldUI then oldUI:Destroy() end
-    if FakeParryData.InputConn then
-        FakeParryData.InputConn:Disconnect()
-        FakeParryData.InputConn = nil
-    end
+    if FakeParryData.InputConn then FakeParryData.InputConn:Disconnect(); FakeParryData.InputConn = nil end
 
     local screenGui = Instance.new("ScreenGui")
-    screenGui.Name = "FakeParryUI"
-    screenGui.ResetOnSpawn = false
-    screenGui.IgnoreGuiInset = true
-    screenGui.Parent = gui
+    screenGui.Name = "FakeParryUI"; screenGui.ResetOnSpawn = false; screenGui.IgnoreGuiInset = true; screenGui.Parent = gui
 
     local btn = Instance.new("ImageButton")
-    btn.Name = "FakeParryButton"
-    btn.Size = UDim2.new(0, 60, 0, 60)
-    btn.Position = UDim2.new(0.3, 0, 0.75, 0)
-    btn.AnchorPoint = Vector2.new(0.5, 0.5)
-    btn.BackgroundColor3 = Color3.fromRGB(20, 0, 30)
-    btn.BackgroundTransparency = 0.15
-    btn.AutoButtonColor = true
-    btn.Visible = States.FakeParryEnabled == true
-    btn.ZIndex = 10
-    btn.Parent = screenGui
-
+    btn.Name = "FakeParryButton"; btn.Size = UDim2.new(0, 60, 0, 60); btn.Position = UDim2.new(0.3, 0, 0.75, 0)
+    btn.AnchorPoint = Vector2.new(0.5, 0.5); btn.BackgroundColor3 = Color3.fromRGB(20, 0, 30); btn.BackgroundTransparency = 0.15
+    btn.AutoButtonColor = true; btn.Visible = States.FakeParryEnabled == true; btn.ZIndex = 10; btn.Parent = screenGui
     Instance.new("UICorner", btn).CornerRadius = UDim.new(1, 0)
-    local stroke = Instance.new("UIStroke", btn)
-    stroke.Color = Color3.fromRGB(150, 70, 255)
-    stroke.Thickness = 2
-    stroke.Transparency = 0.2
-
-    local lbl = Instance.new("TextLabel", btn)
-    lbl.Size = UDim2.new(1, 0, 1, 0)
-    lbl.BackgroundTransparency = 1
-    lbl.Text = "FAKE\nPARRY"
-    lbl.TextColor3 = Color3.fromRGB(200, 150, 255)
-    lbl.TextScaled = true
-    lbl.Font = Enum.Font.GothamBlack
-    lbl.ZIndex = 11
+    local stroke = Instance.new("UIStroke", btn); stroke.Color = Color3.fromRGB(150, 70, 255); stroke.Thickness = 2; stroke.Transparency = 0.2
+    local lbl = Instance.new("TextLabel", btn); lbl.Size = UDim2.new(1, 0, 1, 0); lbl.BackgroundTransparency = 1
+    lbl.Text = "FAKE\nPARRY"; lbl.TextColor3 = Color3.fromRGB(200, 150, 255); lbl.TextScaled = true; lbl.Font = Enum.Font.GothamBlack; lbl.ZIndex = 11
 
     btn.InputBegan:Connect(function(input)
         if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
             if FakeParryData.DragLocked then return end
-            FakeParryData.Dragging = true
-            FakeParryData.DragStart = input.Position
-            FakeParryData.DragStartPos = btn.Position
+            FakeParryData.Dragging = true; FakeParryData.DragStart = input.Position; FakeParryData.DragStartPos = btn.Position
         end
     end)
-
     FakeParryData.InputConn = UserInputService.InputChanged:Connect(function(input)
-        if FakeParryData.Dragging and not FakeParryData.DragLocked
-            and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+        if FakeParryData.Dragging and not FakeParryData.DragLocked and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
             local delta = input.Position - FakeParryData.DragStart
-            btn.Position = UDim2.new(
-                FakeParryData.DragStartPos.X.Scale, FakeParryData.DragStartPos.X.Offset + delta.X,
-                FakeParryData.DragStartPos.Y.Scale, FakeParryData.DragStartPos.Y.Offset + delta.Y
-            )
+            btn.Position = UDim2.new(FakeParryData.DragStartPos.X.Scale, FakeParryData.DragStartPos.X.Offset + delta.X, FakeParryData.DragStartPos.Y.Scale, FakeParryData.DragStartPos.Y.Offset + delta.Y)
         end
     end)
-
     btn.InputEnded:Connect(function(input)
-        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-            FakeParryData.Dragging = false
-        end
+        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then FakeParryData.Dragging = false end
     end)
-
     btn.MouseButton1Click:Connect(VD_PlayFakeParry)
-
-    FakeParryData.UI = screenGui
-    FakeParryData.Button = btn
+    FakeParryData.UI = screenGui; FakeParryData.Button = btn
 end
 
 local function VD_GetGameValue(parent, name)
@@ -2313,13 +2075,10 @@ function VD_RunAntiKnock()
     local root = char and char:FindFirstChild("HumanoidRootPart")
     if not char or not hum then return end
 
-    local isKnocked = VD_IsStatusActive(VD_GetGameValue(char, "Knocked"))
-        or VD_IsStatusActive(VD_GetGameValue(char, "IsKnocked"))
-    local isCarried = VD_IsStatusActive(VD_GetGameValue(char, "Carried"))
-        or VD_IsStatusActive(VD_GetGameValue(char, "IsCarried"))
-        or VD_IsStatusActive(VD_GetGameValue(char, "Grabbed"))
-
+    local isKnocked = VD_IsStatusActive(VD_GetGameValue(char, "Knocked")) or VD_IsStatusActive(VD_GetGameValue(char, "IsKnocked"))
+    local isCarried = VD_IsStatusActive(VD_GetGameValue(char, "Carried")) or VD_IsStatusActive(VD_GetGameValue(char, "IsCarried")) or VD_IsStatusActive(VD_GetGameValue(char, "Grabbed"))
     if not isKnocked and not isCarried then return end
+
     local now = os.clock()
     if States._LastAntiKnock and now - States._LastAntiKnock < 0.3 then return end
     States._LastAntiKnock = now
@@ -2328,33 +2087,21 @@ function VD_RunAntiKnock()
         pcall(function()
             if char:GetAttribute(flag) ~= nil then char:SetAttribute(flag, false) end
             local obj = char:FindFirstChild(flag)
-            if obj and obj:IsA("BoolValue") then
-                obj.Value = false
-            elseif obj and (obj:IsA("NumberValue") or obj:IsA("IntValue")) then
-                obj.Value = 0
-            end
+            if obj and obj:IsA("BoolValue") then obj.Value = false
+            elseif obj and (obj:IsA("NumberValue") or obj:IsA("IntValue")) then obj.Value = 0 end
         end)
     end
 
     pcall(function()
-        hum.PlatformStand = false
-        hum.Sit = false
-        hum.AutoRotate = true
+        hum.PlatformStand = false; hum.Sit = false; hum.AutoRotate = true
         local state = hum:GetState()
-        if state == Enum.HumanoidStateType.Physics
-            or state == Enum.HumanoidStateType.Ragdoll
-            or state == Enum.HumanoidStateType.FallingDown
-            or state == Enum.HumanoidStateType.PlatformStanding then
+        if state == Enum.HumanoidStateType.Physics or state == Enum.HumanoidStateType.Ragdoll or state == Enum.HumanoidStateType.FallingDown or state == Enum.HumanoidStateType.PlatformStanding then
             hum:ChangeState(Enum.HumanoidStateType.GettingUp)
         end
         if root then root.AssemblyLinearVelocity = Vector3.zero end
         task.defer(function()
             pcall(function()
-                if hum.Parent then
-                    hum.Health = hum.MaxHealth
-                    hum.WalkSpeed = math.max(hum.WalkSpeed, 16)
-                    hum:ChangeState(Enum.HumanoidStateType.Running)
-                end
+                if hum.Parent then hum.Health = hum.MaxHealth; hum.WalkSpeed = math.max(hum.WalkSpeed, 16); hum:ChangeState(Enum.HumanoidStateType.Running) end
             end)
         end)
     end)
@@ -2366,9 +2113,7 @@ local function GetSpearDirection(mainPart)
     if not mainPart.Parent then return nil end
     local p2 = mainPart.Position
     local delta = p2 - p1
-    if delta.Magnitude > 0.5 then
-        return delta.Unit, p2
-    end
+    if delta.Magnitude > 0.5 then return delta.Unit, p2 end
     return mainPart.CFrame.UpVector.Unit, p2
 end
 
@@ -2376,12 +2121,8 @@ local function CanSidestep(originPos, dirVec, dist, ignoreChar)
     local params = RaycastParams.new()
     params.FilterType = Enum.RaycastFilterType.Exclude
     params.FilterDescendantsInstances = ignoreChar and { ignoreChar } or {}
-
     local result = workspace:Raycast(originPos, dirVec * (dist + 1.5), params)
-    if not result then
-        return true, dist
-    end
-
+    if not result then return true, dist end
     local safeDist = math.max(0, result.Distance - 2)
     return safeDist >= 3.5, safeDist
 end
@@ -2391,63 +2132,43 @@ local function PickSafeSidestep(root, char, spearDir)
     local preferredSign = (rightVec:Dot(spearDir) >= 0) and -1 or 1
     local altSign = -preferredSign
     local desiredDist = 8
-
     local origin = root.Position
     local dir1 = rightVec * preferredSign
     local ok1, d1 = CanSidestep(origin, dir1, desiredDist, char)
     if ok1 then return dir1 * d1 end
-
     local dir2 = rightVec * altSign
     local ok2, d2 = CanSidestep(origin, dir2, desiredDist, char)
     if ok2 then return dir2 * d2 end
-
-    if d1 >= d2 and d1 >= 2 then
-        return dir1 * d1
-    elseif d2 > 2 then
-        return dir2 * d2
-    end
+    if d1 >= d2 and d1 >= 2 then return dir1 * d1 elseif d2 > 2 then return dir2 * d2 end
     return nil
 end
 
 getgenv().KYS_IsDodging = false
 local SpearDodgeConn = workspace.ChildAdded:Connect(function(child)
     if not ESP_Running then return end
-    if child and child.Name == "Map" then
-        task.delay(0.05, ScanMapRoots)
-    end
-
+    if child and child.Name == "Map" then task.delay(0.05, ScanMapRoots) end
     if child and child.Name == "Spearprojectile" and States.AutoDodgeSpear and GetRole(LocalPlayer) == "Survivor" then
         task.spawn(function()
             if getgenv().KYS_IsDodging then return end
             getgenv().KYS_IsDodging = true
-
             pcall(function()
                 local char = LocalPlayer.Character
                 local root = char and char:FindFirstChild("HumanoidRootPart")
                 if not root then return end
-
-                local mainPart = child:WaitForChild("Hitbox", 0.5)
-                    or child:WaitForChild("Spear1", 0.5)
-                    or child.PrimaryPart
-                    or child:FindFirstChildWhichIsA("BasePart")
+                local mainPart = child:WaitForChild("Hitbox", 0.5) or child:WaitForChild("Spear1", 0.5) or child.PrimaryPart or child:FindFirstChildWhichIsA("BasePart")
                 if not mainPart then return end
-
                 local spearDir, originPos = GetSpearDirection(mainPart)
                 if not spearDir or not originPos then return end
-
                 local offset = root.Position - originPos
                 local dist = offset.Magnitude
                 if dist < 1 or dist > 90 then return end
-
-                local dot = spearDir:Dot(offset.Unit)
-                if dot > 0.88 then
+                if spearDir:Dot(offset.Unit) > 0.88 then
                     local stepVec = PickSafeSidestep(root, char, spearDir)
                     if not stepVec then return end
                     root.CFrame = root.CFrame + stepVec
                     task.wait(0.35)
                 end
             end)
-
             getgenv().KYS_IsDodging = false
         end)
     end
@@ -2456,17 +2177,15 @@ end)
 function GB_GetAllGenerators()
     local now = os.clock()
     if now - (GenBypass.CacheTimer or 0) < 5 then return GenBypass.Cache end
-    GenBypass.Cache = {}
-    GenBypass.CacheTimer = now
+    GenBypass.Cache = {}; GenBypass.CacheTimer = now
     local mapFolder = workspace:FindFirstChild("Map") or workspace:FindFirstChild("Map1")
     if not mapFolder then return GenBypass.Cache end
     pcall(function()
         for _, v in ipairs(mapFolder:GetDescendants()) do
             if v:IsA("Model") and v.Name == "Generator" then
-                local isReal = v:GetAttribute("RepairProgress") ~= nil
-                    or v:GetAttribute("kickcount") ~= nil
-                    or v:GetAttribute("ProgressRepair") ~= nil
-                if isReal then table.insert(GenBypass.Cache, v) end
+                if v:GetAttribute("RepairProgress") ~= nil or v:GetAttribute("kickcount") ~= nil or v:GetAttribute("ProgressRepair") ~= nil then
+                    table.insert(GenBypass.Cache, v)
+                end
             end
         end
     end)
@@ -2478,9 +2197,7 @@ function GB_GetPoints(genModel)
     if not genModel then return points end
     pcall(function()
         for _, obj in ipairs(genModel:GetChildren()) do
-            if obj:IsA("BasePart") and obj.Name:find("GeneratorPoint") then
-                table.insert(points, obj)
-            end
+            if obj:IsA("BasePart") and obj.Name:find("GeneratorPoint") then table.insert(points, obj) end
         end
     end)
     return points
@@ -2501,8 +2218,7 @@ local function GB_FindRepairEvent()
     local remotes = ReplicatedStorage:FindFirstChild("Remotes")
     local genFolder = remotes and remotes:FindFirstChild("Generator")
     local ev = genFolder and (genFolder:FindFirstChild("RepairEvent") or genFolder:FindFirstChildWhichIsA("RemoteEvent", true))
-    if ev and ev:IsA("RemoteEvent") then return ev end
-    return nil
+    return (ev and ev:IsA("RemoteEvent")) and ev or nil
 end
 
 function GB_DoRepair(targetPoint)
@@ -2510,35 +2226,22 @@ function GB_DoRepair(targetPoint)
     local genModel = targetPoint.Parent
     if GenBypass.Processed[genModel] then return end
     GenBypass.Processed[genModel] = true
-
     local character = LocalPlayer.Character
     local hrp = character and character:FindFirstChild("HumanoidRootPart")
     if not hrp then GenBypass.Processed[genModel] = nil return end
-
     local RepairEvent = GB_FindRepairEvent()
-    local originalCFrame = hrp.CFrame
-    local wasAnchored = hrp.Anchored
-
+    local originalCFrame, wasAnchored = hrp.CFrame, hrp.Anchored
     local ok = pcall(function()
         for _, point in ipairs(GB_GetPoints(genModel)) do
             if point ~= targetPoint and point.Parent and hrp.Parent then
-                hrp.Anchored = true
-                hrp.CFrame = point.CFrame
-                task.wait(0.15)
-                if RepairEvent then
-                    pcall(function() RepairEvent:FireServer(point, true) end)
-                end
+                hrp.Anchored = true; hrp.CFrame = point.CFrame; task.wait(0.15)
+                if RepairEvent then pcall(function() RepairEvent:FireServer(point, true) end) end
                 if not GB_WaitRepairing(point, 0.8) then
-                    if RepairEvent then
-                        pcall(function() RepairEvent:FireServer(point, false) end)
-                    end
+                    if RepairEvent then pcall(function() RepairEvent:FireServer(point, false) end) end
                     task.wait(0.1)
                     if point.Parent and hrp.Parent then
-                        hrp.CFrame = point.CFrame
-                        task.wait(0.15)
-                        if RepairEvent then
-                            pcall(function() RepairEvent:FireServer(point, true) end)
-                        end
+                        hrp.CFrame = point.CFrame; task.wait(0.15)
+                        if RepairEvent then pcall(function() RepairEvent:FireServer(point, true) end) end
                         GB_WaitRepairing(point, 0.5)
                     end
                 end
@@ -2547,17 +2250,9 @@ function GB_DoRepair(targetPoint)
             end
         end
     end)
-
-    pcall(function()
-        if hrp and hrp.Parent then
-            hrp.Anchored = wasAnchored
-            hrp.CFrame = originalCFrame
-        end
-    end)
+    pcall(function() if hrp and hrp.Parent then hrp.Anchored = wasAnchored; hrp.CFrame = originalCFrame end end)
     task.wait(0.1)
-    if RepairEvent and targetPoint.Parent then
-        pcall(function() RepairEvent:FireServer(targetPoint, false) end)
-    end
+    if RepairEvent and targetPoint.Parent then pcall(function() RepairEvent:FireServer(targetPoint, false) end) end
     if not ok then GenBypass.Processed[genModel] = nil end
 end
 
@@ -2592,82 +2287,43 @@ function GB_IsPromptVisible()
 end
 
 function GB_UpdateButton()
-    if GenBypass.Button then
-        GenBypass.Button.Visible = (GenBypass.Enabled == true) and isMobile
-    end
+    if GenBypass.Button then GenBypass.Button.Visible = (GenBypass.Enabled == true) and isMobile end
 end
 
 function GB_CreateButton()
     local gui = LocalPlayer:WaitForChild("PlayerGui")
     local oldUI = gui:FindFirstChild("BypassGenUI")
     if oldUI then oldUI:Destroy() end
-
-    local screenGui = Instance.new("ScreenGui")
-    screenGui.Name = "BypassGenUI"
-    screenGui.ResetOnSpawn = false
-    screenGui.IgnoreGuiInset = true
-    screenGui.Parent = gui
-
-    local btn = Instance.new("ImageButton")
-    btn.Name = "BypassGenButton"
-    btn.Size = UDim2.new(0, 60, 0, 60)
-    btn.Position = UDim2.new(0.88, 0, 0.55, 0)
-    btn.AnchorPoint = Vector2.new(0.5, 0.5)
-    btn.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
-    btn.BackgroundTransparency = 0.15
-    btn.AutoButtonColor = true
-    btn.Visible = false
-    btn.ZIndex = 10
-    btn.Parent = screenGui
+    local screenGui = Instance.new("ScreenGui"); screenGui.Name = "BypassGenUI"; screenGui.ResetOnSpawn = false; screenGui.IgnoreGuiInset = true; screenGui.Parent = gui
+    local btn = Instance.new("ImageButton"); btn.Name = "BypassGenButton"; btn.Size = UDim2.new(0, 60, 0, 60); btn.Position = UDim2.new(0.88, 0, 0.55, 0)
+    btn.AnchorPoint = Vector2.new(0.5, 0.5); btn.BackgroundColor3 = Color3.fromRGB(255, 255, 255); btn.BackgroundTransparency = 0.15
+    btn.AutoButtonColor = true; btn.Visible = false; btn.ZIndex = 10; btn.Parent = screenGui
     Instance.new("UICorner", btn).CornerRadius = UDim.new(1, 0)
-
-    local s = Instance.new("UIStroke", btn)
-    s.Color = Color3.fromRGB(255, 255, 255)
-    s.Thickness = 2; s.Transparency = 0.2
-
-    local lbl = Instance.new("TextLabel", btn)
-    lbl.Size = UDim2.new(1, 0, 1, 0)
-    lbl.BackgroundTransparency = 1
-    lbl.Text = "BYPASS"
-    lbl.TextColor3 = Color3.fromRGB(255, 255, 255)
-    lbl.TextScaled = true
-    lbl.Font = Enum.Font.GothamBlack
-    lbl.ZIndex = 11
-
+    local s = Instance.new("UIStroke", btn); s.Color = Color3.fromRGB(255, 255, 255); s.Thickness = 2; s.Transparency = 0.2
+    local lbl = Instance.new("TextLabel", btn); lbl.Size = UDim2.new(1, 0, 1, 0); lbl.BackgroundTransparency = 1
+    lbl.Text = "BYPASS"; lbl.TextColor3 = Color3.fromRGB(255, 255, 255); lbl.TextScaled = true; lbl.Font = Enum.Font.GothamBlack; lbl.ZIndex = 11
     local function applyShine(obj, baseColor)
         local grad = Instance.new("UIGradient", obj)
         grad.Color = ColorSequence.new({
-            ColorSequenceKeypoint.new(0, baseColor),
-            ColorSequenceKeypoint.new(0.4, baseColor),
+            ColorSequenceKeypoint.new(0, baseColor), ColorSequenceKeypoint.new(0.4, baseColor),
             ColorSequenceKeypoint.new(0.5, Color3.fromRGB(255, 255, 255)),
-            ColorSequenceKeypoint.new(0.6, baseColor),
-            ColorSequenceKeypoint.new(1, baseColor)
+            ColorSequenceKeypoint.new(0.6, baseColor), ColorSequenceKeypoint.new(1, baseColor)
         })
-        grad.Rotation = 45
-        grad.Offset = Vector2.new(-1, -1)
-        local ti = TweenInfo.new(2, Enum.EasingStyle.Linear, Enum.EasingDirection.InOut, -1)
-        TweenService:Create(grad, ti, { Offset = Vector2.new(1, 1) }):Play()
+        grad.Rotation = 45; grad.Offset = Vector2.new(-1, -1)
+        TweenService:Create(grad, TweenInfo.new(2, Enum.EasingStyle.Linear, Enum.EasingDirection.InOut, -1), { Offset = Vector2.new(1, 1) }):Play()
     end
-
-    applyShine(btn, Color3.fromRGB(20, 0, 30))
-    applyShine(lbl, Color3.fromRGB(255, 0, 255))
-    applyShine(s, Color3.fromRGB(255, 0, 255))
-
+    applyShine(btn, Color3.fromRGB(20, 0, 30)); applyShine(lbl, Color3.fromRGB(255, 0, 255)); applyShine(s, Color3.fromRGB(255, 0, 255))
     btn.MouseButton1Click:Connect(function()
         if not GenBypass.Enabled then return end
         local bestPoint, bestDist = GB_GetNearestPoint()
         if bestPoint and bestDist <= 8 then GB_DoRepair(bestPoint) end
     end)
-
-    GenBypass.UI = screenGui
-    GenBypass.Button = btn
+    GenBypass.UI = screenGui; GenBypass.Button = btn
 end
 
 local function SafeInitHelper(name, fn)
     local ok, err = pcall(fn)
-    if not ok then
-        warn("[ZedHub] " .. name .. ":", err)
-    end
+    if not ok then warn("[ZedHub] " .. name .. ":", err) end
 end
 
 SafeInitHelper("setupFakeGenBtn", setupFakeGenBtn)
@@ -2676,12 +2332,8 @@ SafeInitHelper("GB_CreateButton", GB_CreateButton)
 SafeInitHelper("GB_UpdateButton", GB_UpdateButton)
 
 local RespawnConn = LocalPlayer.CharacterAdded:Connect(function()
-    VD_LastCharacter = nil
-    VD_OriginalLungeBoost = nil
-    if getgenv().KYS_FakeGenTrack then
-        pcall(function() getgenv().KYS_FakeGenTrack:Stop() end)
-        getgenv().KYS_FakeGenTrack = nil
-    end
+    VD_LastCharacter = nil; VD_OriginalLungeBoost = nil
+    if getgenv().KYS_FakeGenTrack then pcall(function() getgenv().KYS_FakeGenTrack:Stop() end); getgenv().KYS_FakeGenTrack = nil end
     task.wait(0.5)
     SafeInitHelper("setupFakeGenBtn", setupFakeGenBtn)
     SafeInitHelper("setupFakeParryBtn", setupFakeParryBtn)
@@ -2693,16 +2345,13 @@ end)
 
 local HotkeyConn = UserInputService.InputBegan:Connect(function(input, gp)
     if gp or not ESP_Running then return end
-    if input.KeyCode == Enum.KeyCode.V then
-        VD_PlayFakeParry()
-    elseif input.KeyCode == Enum.KeyCode.B then
-        VD_ToggleFakeGen()
+    if input.KeyCode == Enum.KeyCode.V then VD_PlayFakeParry()
+    elseif input.KeyCode == Enum.KeyCode.B then VD_ToggleFakeGen()
     elseif not isMobile and GenBypass.Enabled then
         if input.KeyCode == GenBypass.HotkeyCode or input.UserInputType == Enum.UserInputType.MouseButton1 then
             if not GB_IsPromptVisible() then return end
             local bestPoint, bestDist = GB_GetNearestPoint()
-            if not bestPoint or bestDist > 8 then return end
-            if GenBypass.Processed[bestPoint.Parent] then return end
+            if not bestPoint or bestDist > 8 or GenBypass.Processed[bestPoint.Parent] then return end
             GB_DoRepair(bestPoint)
         end
     end
@@ -2714,14 +2363,11 @@ task.spawn(function()
         local hrp = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
         if hrp then
             for genModel in pairs(GenBypass.Processed) do
-                if not genModel or not genModel.Parent then
-                    GenBypass.Processed[genModel] = nil
+                if not genModel or not genModel.Parent then GenBypass.Processed[genModel] = nil
                 else
                     local nearAny = false
                     for _, point in ipairs(GB_GetPoints(genModel)) do
-                        if point.Parent and (hrp.Position - point.Position).Magnitude <= 10 then
-                            nearAny = true; break
-                        end
+                        if point.Parent and (hrp.Position - point.Position).Magnitude <= 10 then nearAny = true; break end
                     end
                     if not nearAny then GenBypass.Processed[genModel] = nil end
                 end
@@ -2733,288 +2379,56 @@ end)
 -- ============================================================
 -- ROOT SCREEN GUI
 -- ============================================================
-local ScreenGui = Create("ScreenGui", {
-    Name = "ZedHubUI",
-    ResetOnSpawn = false,
-    ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
-}, ParentGui)
+local ScreenGui = Create("ScreenGui", { Name = "ZedHubUI", ResetOnSpawn = false, ZIndexBehavior = Enum.ZIndexBehavior.Sibling }, ParentGui)
 
-local MiniContainer = Create("Frame", {
-    Name = "ZedHubMini",
-    Size = UDim2.fromOffset(62, 62),
-    Position = UDim2.new(0, 20, 0.25, 0),
-    BackgroundTransparency = 1,
-    Visible = false,
-    ZIndex = 100,
-}, ScreenGui)
-
-local RainbowHalo = Create("Frame", {
-    Size = UDim2.fromScale(1, 1),
-    AnchorPoint = Vector2.new(0.5, 0.5),
-    Position = UDim2.fromScale(0.5, 0.5),
-    BackgroundColor3 = Color3.new(1, 1, 1),
-    BackgroundTransparency = 0.55,
-    ZIndex = 100,
-}, MiniContainer)
+local MiniContainer = Create("Frame", { Name = "ZedHubMini", Size = UDim2.fromOffset(62, 62), Position = UDim2.new(0, 20, 0.25, 0), BackgroundTransparency = 1, Visible = false, ZIndex = 100 }, ScreenGui)
+local RainbowHalo = Create("Frame", { Size = UDim2.fromScale(1, 1), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), BackgroundColor3 = Color3.new(1, 1, 1), BackgroundTransparency = 0.55, ZIndex = 100 }, MiniContainer)
 Corner(RainbowHalo, 999)
-
-local HaloGrad = Create("UIGradient", {
-    Color = ColorSequence.new({
-        ColorSequenceKeypoint.new(0.00, Color3.fromRGB(255, 64, 129)),
-        ColorSequenceKeypoint.new(0.25, Color3.fromRGB(168, 85, 247)),
-        ColorSequenceKeypoint.new(0.50, Color3.fromRGB(56, 189, 248)),
-        ColorSequenceKeypoint.new(0.75, Color3.fromRGB(52, 211, 153)),
-        ColorSequenceKeypoint.new(1.00, Color3.fromRGB(255, 64, 129)),
-    })
-}, RainbowHalo)
+local HaloGrad = Create("UIGradient", { Color = ColorSequence.new({ ColorSequenceKeypoint.new(0.00, Color3.fromRGB(255, 64, 129)), ColorSequenceKeypoint.new(0.25, Color3.fromRGB(168, 85, 247)), ColorSequenceKeypoint.new(0.50, Color3.fromRGB(56, 189, 248)), ColorSequenceKeypoint.new(0.75, Color3.fromRGB(52, 211, 153)), ColorSequenceKeypoint.new(1.00, Color3.fromRGB(255, 64, 129)) }) }, RainbowHalo)
 table.insert(RainbowGradients, HaloGrad)
 
-local MiniBtn = Create("TextButton", {
-    Size = UDim2.fromOffset(50, 50),
-    AnchorPoint = Vector2.new(0.5, 0.5),
-    Position = UDim2.fromScale(0.5, 0.5),
-    BackgroundColor3 = Color3.fromRGB(26, 10, 40),
-    BackgroundTransparency = 0.08,
-    Text = "",
-    AutoButtonColor = false,
-    ZIndex = 101,
-}, MiniContainer)
+local MiniBtn = Create("TextButton", { Size = UDim2.fromOffset(50, 50), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), BackgroundColor3 = Color3.fromRGB(26, 10, 40), BackgroundTransparency = 0.08, Text = "", AutoButtonColor = false, ZIndex = 101 }, MiniContainer)
 Corner(MiniBtn, 999)
-
-local OuterRing = Create("Frame", {
-    Size = UDim2.fromOffset(42, 42),
-    AnchorPoint = Vector2.new(0.5, 0.5),
-    Position = UDim2.fromScale(0.5, 0.5),
-    BackgroundTransparency = 1,
-    ZIndex = 102,
-}, MiniBtn)
-Corner(OuterRing, 999)
-Stroke(OuterRing, Color3.fromRGB(192, 132, 252), 1.4, 0.25)
-
-local InnerRing = Create("Frame", {
-    Size = UDim2.fromOffset(36, 36),
-    AnchorPoint = Vector2.new(0.5, 0.5),
-    Position = UDim2.fromScale(0.5, 0.5),
-    BackgroundTransparency = 1,
-    ZIndex = 102,
-}, MiniBtn)
-Corner(InnerRing, 999)
-Stroke(InnerRing, Color3.fromRGB(147, 51, 234), 1.0, 0.4)
-
-Create("TextLabel", {
-    Size = UDim2.fromScale(1, 1),
-    BackgroundTransparency = 1,
-    Text = "Z",
-    TextColor3 = Color3.fromRGB(216, 140, 255),
-    TextSize = 26,
-    Font = Enum.Font.Antique,
-    TextStrokeColor3 = Color3.fromRGB(168, 85, 247),
-    TextStrokeTransparency = 0.6,
-    ZIndex = 103,
-}, MiniBtn)
-
+local OuterRing = Create("Frame", { Size = UDim2.fromOffset(42, 42), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), BackgroundTransparency = 1, ZIndex = 102 }, MiniBtn)
+Corner(OuterRing, 999); Stroke(OuterRing, Color3.fromRGB(192, 132, 252), 1.4, 0.25)
+local InnerRing = Create("Frame", { Size = UDim2.fromOffset(36, 36), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), BackgroundTransparency = 1, ZIndex = 102 }, MiniBtn)
+Corner(InnerRing, 999); Stroke(InnerRing, Color3.fromRGB(147, 51, 234), 1.0, 0.4)
+Create("TextLabel", { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Text = "Z", TextColor3 = Color3.fromRGB(216, 140, 255), TextSize = 26, Font = Enum.Font.Antique, TextStrokeColor3 = Color3.fromRGB(168, 85, 247), TextStrokeTransparency = 0.6, ZIndex = 103 }, MiniBtn)
 MakeDraggable(MiniBtn, MiniContainer)
 
-local MainFrame = Create("Frame", {
-    Name = "MainFrame",
-    Size = UDim2.fromOffset(600, 350),
-    Position = UDim2.fromScale(0.5, 0.5),
-    AnchorPoint = Vector2.new(0.5, 0.5),
-    BackgroundColor3 = Theme.BgMain,
-    BackgroundTransparency = 0.18,
-    ClipsDescendants = true,
-}, ScreenGui)
-Corner(MainFrame, 12)
-AddRainbowBorder(MainFrame, 2)
+local MainFrame = Create("Frame", { Name = "MainFrame", Size = UDim2.fromOffset(600, 350), Position = UDim2.fromScale(0.5, 0.5), AnchorPoint = Vector2.new(0.5, 0.5), BackgroundColor3 = Theme.BgMain, BackgroundTransparency = 0.18, ClipsDescendants = true }, ScreenGui)
+Corner(MainFrame, 12); AddRainbowBorder(MainFrame, 2)
 
-local Topbar = Create("Frame", {
-    Size = UDim2.new(1, 0, 0, 42),
-    BackgroundColor3 = Theme.BgSidebar,
-    BackgroundTransparency = 0.2,
-    BorderSizePixel = 0,
-}, MainFrame)
+local Topbar = Create("Frame", { Size = UDim2.new(1, 0, 0, 42), BackgroundColor3 = Theme.BgSidebar, BackgroundTransparency = 0.2, BorderSizePixel = 0 }, MainFrame)
 MakeDraggable(Topbar, MainFrame)
-
-Create("Frame", {
-    Size = UDim2.new(1, 0, 0, 1),
-    Position = UDim2.new(0, 0, 1, -1),
-    BackgroundColor3 = Theme.Border,
-    BackgroundTransparency = 0.4,
-    BorderSizePixel = 0,
-}, Topbar)
-
-Create("TextLabel", {
-    Size = UDim2.fromOffset(88, 42),
-    Position = UDim2.fromOffset(16, 0),
-    BackgroundTransparency = 1,
-    Text = "ZedHub",
-    TextColor3 = Theme.TextWhite,
-    TextSize = 18,
-    Font = Enum.Font.GothamBold,
-    TextXAlignment = Enum.TextXAlignment.Left,
-}, Topbar)
-
-local Badge = Create("Frame", {
-    Size = UDim2.fromOffset(118, 22),
-    Position = UDim2.fromOffset(96, 10),
-    BackgroundColor3 = Theme.BadgePurple,
-    BackgroundTransparency = 0.15,
-}, Topbar)
+Create("Frame", { Size = UDim2.new(1, 0, 0, 1), Position = UDim2.new(0, 0, 1, -1), BackgroundColor3 = Theme.Border, BackgroundTransparency = 0.4, BorderSizePixel = 0 }, Topbar)
+Create("TextLabel", { Size = UDim2.fromOffset(88, 42), Position = UDim2.fromOffset(16, 0), BackgroundTransparency = 1, Text = "ZedHub", TextColor3 = Theme.TextWhite, TextSize = 18, Font = Enum.Font.GothamBold, TextXAlignment = Enum.TextXAlignment.Left }, Topbar)
+local Badge = Create("Frame", { Size = UDim2.fromOffset(118, 22), Position = UDim2.fromOffset(96, 10), BackgroundColor3 = Theme.BadgePurple, BackgroundTransparency = 0.15 }, Topbar)
 Corner(Badge, 11)
-Create("TextLabel", {
-    Size = UDim2.fromScale(1, 1),
-    BackgroundTransparency = 1,
-    Text = "Violence District",
-    TextColor3 = Theme.TextWhite,
-    TextSize = 10,
-    Font = Enum.Font.GothamSemibold,
-}, Badge)
+Create("TextLabel", { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Text = "Violence District", TextColor3 = Theme.TextWhite, TextSize = 10, Font = Enum.Font.GothamSemibold }, Badge)
+local FpsPill = Create("Frame", { Size = UDim2.fromOffset(64, 22), Position = UDim2.new(1, -136, 0, 10), BackgroundColor3 = Theme.BgCard, BackgroundTransparency = 0.25 }, Topbar)
+Corner(FpsPill, 11); Stroke(FpsPill, Theme.Border, 1, 0.3)
+local FpsLabel = Create("TextLabel", { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Text = "60 FPS", TextColor3 = Color3.fromRGB(250, 204, 21), TextSize = 11, Font = Enum.Font.GothamBold }, FpsPill)
+local MinBtn = Create("TextButton", { Size = UDim2.fromOffset(26, 26), Position = UDim2.new(1, -64, 0, 8), BackgroundTransparency = 1, Text = "-", TextColor3 = Theme.TextWhite, TextSize = 18, Font = Enum.Font.GothamBold }, Topbar)
+local CloseBtn = Create("TextButton", { Size = UDim2.fromOffset(26, 26), Position = UDim2.new(1, -34, 0, 8), BackgroundTransparency = 1, Text = "X", TextColor3 = Theme.TextWhite, TextSize = 20, Font = Enum.Font.GothamBold }, Topbar)
 
-local FpsPill = Create("Frame", {
-    Size = UDim2.fromOffset(64, 22),
-    Position = UDim2.new(1, -136, 0, 10),
-    BackgroundColor3 = Theme.BgCard,
-    BackgroundTransparency = 0.25,
-}, Topbar)
-Corner(FpsPill, 11)
-Stroke(FpsPill, Theme.Border, 1, 0.3)
-local FpsLabel = Create("TextLabel", {
-    Size = UDim2.fromScale(1, 1),
-    BackgroundTransparency = 1,
-    Text = "60 FPS",
-    TextColor3 = Color3.fromRGB(250, 204, 21),
-    TextSize = 11,
-    Font = Enum.Font.GothamBold,
-}, FpsPill)
-
-local MinBtn = Create("TextButton", {
-    Size = UDim2.fromOffset(26, 26),
-    Position = UDim2.new(1, -64, 0, 8),
-    BackgroundTransparency = 1,
-    Text = "-",
-    TextColor3 = Theme.TextWhite,
-    TextSize = 18,
-    Font = Enum.Font.GothamBold,
-}, Topbar)
-
-local CloseBtn = Create("TextButton", {
-    Size = UDim2.fromOffset(26, 26),
-    Position = UDim2.new(1, -34, 0, 8),
-    BackgroundTransparency = 1,
-    Text = "X",
-    TextColor3 = Theme.TextWhite,
-    TextSize = 20,
-    Font = Enum.Font.GothamBold,
-}, Topbar)
-
-local Sidebar = Create("Frame", {
-    Size = UDim2.new(0, 122, 1, -42),
-    Position = UDim2.fromOffset(0, 42),
-    BackgroundColor3 = Theme.BgSidebar,
-    BackgroundTransparency = 0.25,
-    BorderSizePixel = 0,
-}, MainFrame)
-
-Create("Frame", {
-    Size = UDim2.new(0, 1, 1, 0),
-    Position = UDim2.new(1, -1, 0, 0),
-    BackgroundColor3 = Theme.Border,
-    BackgroundTransparency = 0.4,
-    BorderSizePixel = 0,
-}, Sidebar)
-
-local TabList = Create("Frame", {
-    Size = UDim2.new(1, 0, 1, -46),
-    Position = UDim2.fromOffset(0, 8),
-    BackgroundTransparency = 1,
-}, Sidebar)
+local Sidebar = Create("Frame", { Size = UDim2.new(0, 122, 1, -42), Position = UDim2.fromOffset(0, 42), BackgroundColor3 = Theme.BgSidebar, BackgroundTransparency = 0.25, BorderSizePixel = 0 }, MainFrame)
+Create("Frame", { Size = UDim2.new(0, 1, 1, 0), Position = UDim2.new(1, -1, 0, 0), BackgroundColor3 = Theme.Border, BackgroundTransparency = 0.4, BorderSizePixel = 0 }, Sidebar)
+local TabList = Create("Frame", { Size = UDim2.new(1, 0, 1, -46), Position = UDim2.fromOffset(0, 8), BackgroundTransparency = 1 }, Sidebar)
 Create("UIListLayout", { Padding = UDim.new(0, 2), SortOrder = Enum.SortOrder.LayoutOrder }, TabList)
-
-local UserFooter = Create("Frame", {
-    Size = UDim2.new(1, 0, 0, 40),
-    Position = UDim2.new(0, 0, 1, -40),
-    BackgroundTransparency = 1,
-}, Sidebar)
-Create("Frame", {
-    Size = UDim2.new(1, 0, 0, 1),
-    BackgroundColor3 = Theme.Border,
-    BackgroundTransparency = 0.4,
-    BorderSizePixel = 0,
-}, UserFooter)
-local StatusDot = Create("Frame", {
-    Size = UDim2.fromOffset(8, 8),
-    Position = UDim2.fromOffset(12, 16),
-    BackgroundColor3 = Theme.Success,
-}, UserFooter)
+local UserFooter = Create("Frame", { Size = UDim2.new(1, 0, 0, 40), Position = UDim2.new(0, 0, 1, -40), BackgroundTransparency = 1 }, Sidebar)
+Create("Frame", { Size = UDim2.new(1, 0, 0, 1), BackgroundColor3 = Theme.Border, BackgroundTransparency = 0.4, BorderSizePixel = 0 }, UserFooter)
+local StatusDot = Create("Frame", { Size = UDim2.fromOffset(8, 8), Position = UDim2.fromOffset(12, 16), BackgroundColor3 = Theme.Success }, UserFooter)
 Corner(StatusDot, 4)
-Create("TextLabel", {
-    Size = UDim2.new(1, -30, 1, 0),
-    Position = UDim2.fromOffset(26, 0),
-    BackgroundTransparency = 1,
-    Text = LocalPlayer.Name,
-    TextColor3 = Theme.TextWhite,
-    TextSize = 11,
-    Font = Enum.Font.GothamSemibold,
-    TextXAlignment = Enum.TextXAlignment.Left,
-    TextTruncate = Enum.TextTruncate.AtEnd,
-}, UserFooter)
+Create("TextLabel", { Size = UDim2.new(1, -30, 1, 0), Position = UDim2.fromOffset(26, 0), BackgroundTransparency = 1, Text = LocalPlayer.Name, TextColor3 = Theme.TextWhite, TextSize = 11, Font = Enum.Font.GothamSemibold, TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd }, UserFooter)
 
-local ContentArea = Create("Frame", {
-    Size = UDim2.new(1, -122, 1, -42),
-    Position = UDim2.fromOffset(122, 42),
-    BackgroundTransparency = 1,
-}, MainFrame)
-
-local PopupBackdrop = Create("TextButton", {
-    Name = "DropdownBackdrop",
-    Size = UDim2.new(1, 0, 1, -42),
-    Position = UDim2.fromOffset(0, 42),
-    BackgroundTransparency = 1,
-    Text = "",
-    Visible = false,
-    ZIndex = 49,
-}, MainFrame)
-
-local PopupOverlay = Create("Frame", {
-    Name = "DropdownPopupOverlay",
-    Size = UDim2.new(0, 210, 1, -56),
-    Position = UDim2.new(1, -218, 0, 48),
-    BackgroundColor3 = Color3.fromRGB(28, 12, 42),
-    BackgroundTransparency = 0.22,
-    Visible = false,
-    ZIndex = 50,
-}, MainFrame)
-Corner(PopupOverlay, 10)
-AddRainbowBorder(PopupOverlay, 1.8)
-
-local PopupSearch = Create("TextBox", {
-    Size = UDim2.new(1, -16, 0, 30),
-    Position = UDim2.fromOffset(8, 8),
-    BackgroundColor3 = Color3.fromRGB(45, 20, 66),
-    BackgroundTransparency = 0.35,
-    PlaceholderText = "Search...",
-    PlaceholderColor3 = Color3.fromRGB(216, 196, 232),
-    Text = "",
-    TextColor3 = Color3.fromRGB(255, 255, 255),
-    TextSize = 12,
-    Font = Enum.Font.Gotham,
-    ClearTextOnFocus = false,
-    ZIndex = 51,
-}, PopupOverlay)
-Corner(PopupSearch, 6)
-Stroke(PopupSearch, Color3.fromRGB(168, 85, 247), 1, 0.5)
-
-local PopupScroll = Create("ScrollingFrame", {
-    Size = UDim2.new(1, -14, 1, -52),
-    Position = UDim2.fromOffset(7, 44),
-    BackgroundTransparency = 1,
-    BorderSizePixel = 0,
-    ScrollBarThickness = 3,
-    ScrollBarImageColor3 = Theme.Accent,
-    AutomaticCanvasSize = Enum.AutomaticSize.Y,
-    CanvasSize = UDim2.new(0, 0, 0, 0),
-    ZIndex = 51,
-}, PopupOverlay)
+local ContentArea = Create("Frame", { Size = UDim2.new(1, -122, 1, -42), Position = UDim2.fromOffset(122, 42), BackgroundTransparency = 1 }, MainFrame)
+local PopupBackdrop = Create("TextButton", { Name = "DropdownBackdrop", Size = UDim2.new(1, 0, 1, -42), Position = UDim2.fromOffset(0, 42), BackgroundTransparency = 1, Text = "", Visible = false, ZIndex = 49 }, MainFrame)
+local PopupOverlay = Create("Frame", { Name = "DropdownPopupOverlay", Size = UDim2.new(0, 210, 1, -56), Position = UDim2.new(1, -218, 0, 48), BackgroundColor3 = Color3.fromRGB(28, 12, 42), BackgroundTransparency = 0.22, Visible = false, ZIndex = 50 }, MainFrame)
+Corner(PopupOverlay, 10); AddRainbowBorder(PopupOverlay, 1.8)
+local PopupSearch = Create("TextBox", { Size = UDim2.new(1, -16, 0, 30), Position = UDim2.fromOffset(8, 8), BackgroundColor3 = Color3.fromRGB(45, 20, 66), BackgroundTransparency = 0.35, PlaceholderText = "Search...", PlaceholderColor3 = Color3.fromRGB(216, 196, 232), Text = "", TextColor3 = Color3.fromRGB(255, 255, 255), TextSize = 12, Font = Enum.Font.Gotham, ClearTextOnFocus = false, ZIndex = 51 }, PopupOverlay)
+Corner(PopupSearch, 6); Stroke(PopupSearch, Color3.fromRGB(168, 85, 247), 1, 0.5)
+local PopupScroll = Create("ScrollingFrame", { Size = UDim2.new(1, -14, 1, -52), Position = UDim2.fromOffset(7, 44), BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = 3, ScrollBarImageColor3 = Theme.Accent, AutomaticCanvasSize = Enum.AutomaticSize.Y, CanvasSize = UDim2.new(0, 0, 0, 0), ZIndex = 51 }, PopupOverlay)
 Create("UIListLayout", { Padding = UDim.new(0, 4), SortOrder = Enum.SortOrder.LayoutOrder }, PopupScroll)
 
 local ActivePopupBtn = nil
@@ -3026,71 +2440,32 @@ local VaultCooldown = 0
 local PalletReflexCooldown = 0
 
 local function ClosePopup()
-    PopupOverlay.Visible = false
-    PopupBackdrop.Visible = false
-    ActivePopupBtn = nil
+    PopupOverlay.Visible = false; PopupBackdrop.Visible = false; ActivePopupBtn = nil
 end
 
 PopupBackdrop.MouseButton1Click:Connect(ClosePopup)
-
-MinBtn.MouseButton1Click:Connect(function()
-    ClosePopup()
-    MainFrame.Visible = false
-    MiniContainer.Visible = true
-end)
-
-MiniBtn.MouseButton1Click:Connect(function()
-    MiniContainer.Visible = false
-    MainFrame.Visible = true
-end)
+MinBtn.MouseButton1Click:Connect(function() ClosePopup(); MainFrame.Visible = false; MiniContainer.Visible = true end)
+MiniBtn.MouseButton1Click:Connect(function() MiniContainer.Visible = false; MainFrame.Visible = true end)
 
 CloseBtn.MouseButton1Click:Connect(function()
     ESP_Running = false
-    States.HookCounter = false
-    States.AutoParry = false
-    States.AutoParryAggressive = false
-    States.FakeGenerator = false
-    States.FakeParryEnabled = false
-    States.AntiKnock = false
-    States.AutoDodgeSpear = false
-    States.BypassGate = false
-    States.BeatSurvivor = false
-    States.FleeKiller = false
-    States.FirstPersonSurvivor = false
-    States.AUTO_Attack = false
-    States.HITBOX_Enabled = false
-    States.KILLER_InfLunge = false
-    VD.BypassGate = false
-    VD.SURV_FirstPerson = false
-    VD.SURV_FleeKiller = false
-    VD.AUTO_Attack = false
-    VD.HITBOX_Enabled = false
-    VD.KILLER_InfLunge = false
+    States.HookCounter = false; States.AutoParry = false; States.AutoParryAggressive = false
+    States.FakeGenerator = false; States.FakeParryEnabled = false; States.AntiKnock = false
+    States.AutoDodgeSpear = false; States.BypassGate = false; States.BeatSurvivor = false
+    States.FleeKiller = false; States.FirstPersonSurvivor = false; States.AUTO_Attack = false
+    States.HITBOX_Enabled = false; States.KILLER_InfLunge = false; States.BeatKiller = false
+    VD.BypassGate = false; VD.SURV_FirstPerson = false; VD.SURV_FleeKiller = false
+    VD.AUTO_Attack = false; VD.HITBOX_Enabled = false; VD.KILLER_InfLunge = false
+    VD.BEAT_Killer = false; VD._KillerTarget = nil
     VD_StopAllKillerBypass()
     GenBypass.Enabled = false
-    SyncFakeGenVisibility()
-    SyncFakeParryVisibility()
-    GB_UpdateButton()
-    ResetParryState()
-    VD_RestoreGateParts()
-    RestoreFirstPersonCamera()
-    RestoreAllHitboxes()
-    VD_UpdateInfiniteLunge()
+    SyncFakeGenVisibility(); SyncFakeParryVisibility(); GB_UpdateButton()
+    ResetParryState(); VD_RestoreGateParts(); RestoreFirstPersonCamera(); RestoreAllHitboxes(); VD_UpdateInfiniteLunge()
     if HitboxCleanupConn then HitboxCleanupConn:Disconnect(); HitboxCleanupConn = nil end
-    for kChar in pairs(ParryAttached) do
-        ClearParryConnections(kChar)
-    end
-    States.CameraFOV = 70
-    States.ThirdPersonKiller = false
-    States.ShiftLock = false
-    States.InfinityZoom = false
-    UpdateCameraFOV()
-    UpdateThirdPerson()
-    UpdateShiftLock()
-    UpdateInfinityZoom()
-    KYS_UpdateHookCounter(false)
-    RestoreFog()
-    VD_ApplyWeather("Default")
+    for kChar in pairs(ParryAttached) do ClearParryConnections(kChar) end
+    States.CameraFOV = 70; States.ThirdPersonKiller = false; States.ShiftLock = false; States.InfinityZoom = false
+    UpdateCameraFOV(); UpdateThirdPerson(); UpdateShiftLock(); UpdateInfinityZoom()
+    KYS_UpdateHookCounter(false); RestoreFog(); VD_ApplyWeather("Default")
     if PopupSearchConn then PopupSearchConn:Disconnect() end
     if SkillcheckGuiConn then SkillcheckGuiConn:Disconnect() end
     if SpearDodgeConn then SpearDodgeConn:Disconnect() end
@@ -3115,155 +2490,44 @@ end)
 -- Sistem Tab
 local Tabs = {}
 local function CreateTab(name, order)
-    local Btn = Create("TextButton", {
-        Size = UDim2.new(1, 0, 0, 32),
-        BackgroundColor3 = Theme.BgCard,
-        BackgroundTransparency = 1,
-        Text = "",
-        LayoutOrder = order,
-    }, TabList)
-
-    local Indicator = Create("Frame", {
-        Size = UDim2.new(0, 3, 0, 18),
-        Position = UDim2.fromOffset(0, 7),
-        BackgroundColor3 = Theme.Accent,
-        Visible = false,
-    }, Btn)
+    local Btn = Create("TextButton", { Size = UDim2.new(1, 0, 0, 32), BackgroundColor3 = Theme.BgCard, BackgroundTransparency = 1, Text = "", LayoutOrder = order }, TabList)
+    local Indicator = Create("Frame", { Size = UDim2.new(0, 3, 0, 18), Position = UDim2.fromOffset(0, 7), BackgroundColor3 = Theme.Accent, Visible = false }, Btn)
     Corner(Indicator, 2)
-
-    local Label = Create("TextLabel", {
-        Size = UDim2.new(1, -18, 1, 0),
-        Position = UDim2.fromOffset(14, 0),
-        BackgroundTransparency = 1,
-        Text = name,
-        TextColor3 = Theme.TextMuted,
-        TextSize = 12,
-        Font = Enum.Font.GothamMedium,
-        TextXAlignment = Enum.TextXAlignment.Left,
-    }, Btn)
-
-    local Page = Create("ScrollingFrame", {
-        Size = UDim2.new(1, -16, 1, -14),
-        Position = UDim2.fromOffset(8, 7),
-        BackgroundTransparency = 1,
-        BorderSizePixel = 0,
-        ScrollBarThickness = 3,
-        ScrollBarImageColor3 = Theme.Accent,
-        CanvasSize = UDim2.new(0, 0, 0, 0),
-        AutomaticCanvasSize = Enum.AutomaticSize.Y,
-        Visible = false,
-    }, ContentArea)
-
+    local Label = Create("TextLabel", { Size = UDim2.new(1, -18, 1, 0), Position = UDim2.fromOffset(14, 0), BackgroundTransparency = 1, Text = name, TextColor3 = Theme.TextMuted, TextSize = 12, Font = Enum.Font.GothamMedium, TextXAlignment = Enum.TextXAlignment.Left }, Btn)
+    local Page = Create("ScrollingFrame", { Size = UDim2.new(1, -16, 1, -14), Position = UDim2.fromOffset(8, 7), BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = 3, ScrollBarImageColor3 = Theme.Accent, CanvasSize = UDim2.new(0, 0, 0, 0), AutomaticCanvasSize = Enum.AutomaticSize.Y, Visible = false }, ContentArea)
     Create("UIListLayout", { Padding = UDim.new(0, 8), SortOrder = Enum.SortOrder.LayoutOrder }, Page)
     Create("UIPadding", { PaddingRight = UDim.new(0, 6), PaddingBottom = UDim.new(0, 8) }, Page)
-
     Tabs[name] = { Btn = Btn, Label = Label, Indicator = Indicator, Page = Page }
-
     local function Select()
         ClosePopup()
-        for _, t in pairs(Tabs) do
-            t.Page.Visible = false
-            t.Indicator.Visible = false
-            t.Label.TextColor3 = Theme.TextMuted
-            t.Btn.BackgroundTransparency = 1
-        end
-        Page.Visible = true
-        Indicator.Visible = true
-        Label.TextColor3 = Theme.TextWhite
-        Btn.BackgroundTransparency = 0.45
+        for _, t in pairs(Tabs) do t.Page.Visible = false; t.Indicator.Visible = false; t.Label.TextColor3 = Theme.TextMuted; t.Btn.BackgroundTransparency = 1 end
+        Page.Visible = true; Indicator.Visible = true; Label.TextColor3 = Theme.TextWhite; Btn.BackgroundTransparency = 0.45
     end
-
     Btn.MouseButton1Click:Connect(Select)
     return Page, Select
 end
 
--- Komponen UI
 local function CreateAccordion(parent, title, defaultOpen)
-    local Wrapper = Create("Frame", {
-        Size = UDim2.new(1, 0, 0, 0),
-        AutomaticSize = Enum.AutomaticSize.Y,
-        BackgroundColor3 = Theme.BgCard,
-        BackgroundTransparency = 0.35,
-    }, parent)
-    Corner(Wrapper, 8)
-    Stroke(Wrapper, Theme.Border, 1, 0.35)
-    Create("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder }, Wrapper)
-
-    local Header = Create("TextButton", {
-        Size = UDim2.new(1, 0, 0, 34),
-        BackgroundTransparency = 1,
-        Text = "",
-        LayoutOrder = 1,
-    }, Wrapper)
-
-    Create("TextLabel", {
-        Size = UDim2.new(1, -36, 1, 0),
-        Position = UDim2.fromOffset(12, 0),
-        BackgroundTransparency = 1,
-        Text = title,
-        TextColor3 = Theme.TextWhite,
-        TextSize = 13,
-        Font = Enum.Font.GothamBold,
-        TextXAlignment = Enum.TextXAlignment.Left,
-    }, Header)
-
-    local Arrow = Create("TextLabel", {
-        Size = UDim2.fromOffset(24, 34),
-        Position = UDim2.new(1, -28, 0, 0),
-        BackgroundTransparency = 1,
-        Text = defaultOpen and "v" or ">",
-        TextColor3 = Theme.AccentGlow,
-        TextSize = 12,
-        Font = Enum.Font.GothamBold,
-    }, Header)
-
-    local Body = Create("Frame", {
-        Size = UDim2.new(1, 0, 0, 0),
-        AutomaticSize = Enum.AutomaticSize.Y,
-        BackgroundTransparency = 1,
-        Visible = defaultOpen or false,
-        LayoutOrder = 2,
-    }, Wrapper)
-
+    local Wrapper = Create("Frame", { Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundColor3 = Theme.BgCard, BackgroundTransparency = 0.35 }, parent)
+    Corner(Wrapper, 8); Stroke(Wrapper, Theme.Border, 1, 0.35); Create("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder }, Wrapper)
+    local Header = Create("TextButton", { Size = UDim2.new(1, 0, 0, 34), BackgroundTransparency = 1, Text = "", LayoutOrder = 1 }, Wrapper)
+    Create("TextLabel", { Size = UDim2.new(1, -36, 1, 0), Position = UDim2.fromOffset(12, 0), BackgroundTransparency = 1, Text = title, TextColor3 = Theme.TextWhite, TextSize = 13, Font = Enum.Font.GothamBold, TextXAlignment = Enum.TextXAlignment.Left }, Header)
+    local Arrow = Create("TextLabel", { Size = UDim2.fromOffset(24, 34), Position = UDim2.new(1, -28, 0, 0), BackgroundTransparency = 1, Text = defaultOpen and "v" or ">", TextColor3 = Theme.AccentGlow, TextSize = 12, Font = Enum.Font.GothamBold }, Header)
+    local Body = Create("Frame", { Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, Visible = defaultOpen or false, LayoutOrder = 2 }, Wrapper)
     Create("UIListLayout", { Padding = UDim.new(0, 7), SortOrder = Enum.SortOrder.LayoutOrder }, Body)
     Create("UIPadding", { PaddingLeft = UDim.new(0, 12), PaddingRight = UDim.new(0, 12), PaddingTop = UDim.new(0, 2), PaddingBottom = UDim.new(0, 10) }, Body)
-
-    Header.MouseButton1Click:Connect(function()
-        Body.Visible = not Body.Visible
-        Arrow.Text = Body.Visible and "v" or ">"
-    end)
-
+    Header.MouseButton1Click:Connect(function() Body.Visible = not Body.Visible; Arrow.Text = Body.Visible and "v" or ">" end)
     return Body
 end
 
 local function AddToggle(parent, text, default, callback)
     local Row = Create("Frame", { Size = UDim2.new(1, 0, 0, 26), BackgroundTransparency = 1 }, parent)
-    Create("TextLabel", {
-        Size = UDim2.new(1, -50, 1, 0),
-        BackgroundTransparency = 1,
-        Text = text,
-        TextColor3 = Theme.TextWhite,
-        TextSize = 12,
-        Font = Enum.Font.Gotham,
-        TextXAlignment = Enum.TextXAlignment.Left,
-    }, Row)
-
+    Create("TextLabel", { Size = UDim2.new(1, -50, 1, 0), BackgroundTransparency = 1, Text = text, TextColor3 = Theme.TextWhite, TextSize = 12, Font = Enum.Font.Gotham, TextXAlignment = Enum.TextXAlignment.Left }, Row)
     local state = default or false
-    local Switch = Create("TextButton", {
-        Size = UDim2.fromOffset(40, 20),
-        Position = UDim2.new(1, -40, 0.5, -10),
-        BackgroundColor3 = state and Theme.Accent or Theme.ToggleOff,
-        Text = "",
-    }, Row)
+    local Switch = Create("TextButton", { Size = UDim2.fromOffset(40, 20), Position = UDim2.new(1, -40, 0.5, -10), BackgroundColor3 = state and Theme.Accent or Theme.ToggleOff, Text = "" }, Row)
     Corner(Switch, 10)
-
-    local Knob = Create("Frame", {
-        Size = UDim2.fromOffset(14, 14),
-        Position = state and UDim2.fromOffset(23, 3) or UDim2.fromOffset(3, 3),
-        BackgroundColor3 = Theme.TextWhite,
-    }, Switch)
+    local Knob = Create("Frame", { Size = UDim2.fromOffset(14, 14), Position = state and UDim2.fromOffset(23, 3) or UDim2.fromOffset(3, 3), BackgroundColor3 = Theme.TextWhite }, Switch)
     Corner(Knob, 7)
-
     Switch.MouseButton1Click:Connect(function()
         state = not state
         TweenService:Create(Switch, TweenInfo.new(0.15), { BackgroundColor3 = state and Theme.Accent or Theme.ToggleOff }):Play()
@@ -3274,140 +2538,43 @@ end
 
 local function AddButton(parent, labelText, btnText, isPrimary, callback)
     local Row = Create("Frame", { Size = UDim2.new(1, 0, 0, 30), BackgroundTransparency = 1 }, parent)
-    Create("TextLabel", {
-        Size = UDim2.new(0.55, 0, 1, 0),
-        BackgroundTransparency = 1,
-        Text = labelText,
-        TextColor3 = Theme.TextWhite,
-        TextSize = 12,
-        Font = Enum.Font.Gotham,
-        TextXAlignment = Enum.TextXAlignment.Left,
-    }, Row)
-
-    local Btn = Create("TextButton", {
-        Size = UDim2.new(0.42, 0, 0, 26),
-        Position = UDim2.new(0.58, 0, 0.5, -13),
-        BackgroundColor3 = isPrimary and Theme.Accent or Theme.BgInput,
-        BackgroundTransparency = isPrimary and 0.1 or 0.3,
-        Text = btnText,
-        TextColor3 = Theme.TextWhite,
-        TextSize = 12,
-        Font = Enum.Font.GothamBold,
-    }, Row)
-    Corner(Btn, 6)
-    if not isPrimary then Stroke(Btn, Theme.Border, 1, 0.3) end
-
-    Btn.MouseButton1Click:Connect(function()
-        if callback then callback() end
-    end)
+    Create("TextLabel", { Size = UDim2.new(0.55, 0, 1, 0), BackgroundTransparency = 1, Text = labelText, TextColor3 = Theme.TextWhite, TextSize = 12, Font = Enum.Font.Gotham, TextXAlignment = Enum.TextXAlignment.Left }, Row)
+    local Btn = Create("TextButton", { Size = UDim2.new(0.42, 0, 0, 26), Position = UDim2.new(0.58, 0, 0.5, -13), BackgroundColor3 = isPrimary and Theme.Accent or Theme.BgInput, BackgroundTransparency = isPrimary and 0.1 or 0.3, Text = btnText, TextColor3 = Theme.TextWhite, TextSize = 12, Font = Enum.Font.GothamBold }, Row)
+    Corner(Btn, 6); if not isPrimary then Stroke(Btn, Theme.Border, 1, 0.3) end
+    Btn.MouseButton1Click:Connect(function() if callback then callback() end end)
 end
 
 local function AddInput(parent, labelText, placeholder, defaultVal, callback)
     local Row = Create("Frame", { Size = UDim2.new(1, 0, 0, 28), BackgroundTransparency = 1 }, parent)
-    Create("TextLabel", {
-        Size = UDim2.new(0.55, 0, 1, 0),
-        BackgroundTransparency = 1,
-        Text = labelText,
-        TextColor3 = Theme.TextWhite,
-        TextSize = 12,
-        Font = Enum.Font.Gotham,
-        TextXAlignment = Enum.TextXAlignment.Left,
-    }, Row)
-
-    local Box = Create("TextBox", {
-        Size = UDim2.new(0.42, 0, 0, 24),
-        Position = UDim2.new(0.58, 0, 0.5, -12),
-        BackgroundColor3 = Theme.BgInput,
-        BackgroundTransparency = 0.25,
-        PlaceholderText = placeholder or "",
-        PlaceholderColor3 = Theme.TextMuted,
-        Text = defaultVal or "",
-        TextColor3 = Theme.TextWhite,
-        TextSize = 12,
-        Font = Enum.Font.GothamMedium,
-        ClearTextOnFocus = false,
-    }, Row)
-    Corner(Box, 6)
-    Stroke(Box, Theme.Border, 1, 0.35)
-
-    Box.FocusLost:Connect(function()
-        if callback then callback(Box.Text) end
-    end)
+    Create("TextLabel", { Size = UDim2.new(0.55, 0, 1, 0), BackgroundTransparency = 1, Text = labelText, TextColor3 = Theme.TextWhite, TextSize = 12, Font = Enum.Font.Gotham, TextXAlignment = Enum.TextXAlignment.Left }, Row)
+    local Box = Create("TextBox", { Size = UDim2.new(0.42, 0, 0, 24), Position = UDim2.new(0.58, 0, 0.5, -12), BackgroundColor3 = Theme.BgInput, BackgroundTransparency = 0.25, PlaceholderText = placeholder or "", PlaceholderColor3 = Theme.TextMuted, Text = defaultVal or "", TextColor3 = Theme.TextWhite, TextSize = 12, Font = Enum.Font.GothamMedium, ClearTextOnFocus = false }, Row)
+    Corner(Box, 6); Stroke(Box, Theme.Border, 1, 0.35)
+    Box.FocusLost:Connect(function() if callback then callback(Box.Text) end end)
 end
 
 local function AddDropdown(parent, labelText, options, defaultText, callback, multiSelect)
     local Row = Create("Frame", { Size = UDim2.new(1, 0, 0, 28), BackgroundTransparency = 1 }, parent)
-
-    Create("TextLabel", {
-        Size = UDim2.new(0.55, 0, 1, 0),
-        BackgroundTransparency = 1,
-        Text = labelText,
-        TextColor3 = Theme.TextWhite,
-        TextSize = 12,
-        Font = Enum.Font.Gotham,
-        TextXAlignment = Enum.TextXAlignment.Left,
-    }, Row)
-
-    local DropBtn = Create("TextButton", {
-        Size = UDim2.new(0.42, 0, 0, 24),
-        Position = UDim2.new(0.58, 0, 0.5, -12),
-        BackgroundColor3 = Theme.BgInput,
-        BackgroundTransparency = 0.25,
-        Text = (defaultText or "Select") .. "  >",
-        TextColor3 = Theme.TextWhite,
-        TextSize = 11,
-        Font = Enum.Font.GothamMedium,
-        TextTruncate = Enum.TextTruncate.AtEnd,
-    }, Row)
-    Corner(DropBtn, 6)
-    Stroke(DropBtn, Theme.Border, 1, 0.35)
-
+    Create("TextLabel", { Size = UDim2.new(0.55, 0, 1, 0), BackgroundTransparency = 1, Text = labelText, TextColor3 = Theme.TextWhite, TextSize = 12, Font = Enum.Font.Gotham, TextXAlignment = Enum.TextXAlignment.Left }, Row)
+    local DropBtn = Create("TextButton", { Size = UDim2.new(0.42, 0, 0, 24), Position = UDim2.new(0.58, 0, 0.5, -12), BackgroundColor3 = Theme.BgInput, BackgroundTransparency = 0.25, Text = (defaultText or "Select") .. "  >", TextColor3 = Theme.TextWhite, TextSize = 11, Font = Enum.Font.GothamMedium, TextTruncate = Enum.TextTruncate.AtEnd }, Row)
+    Corner(DropBtn, 6); Stroke(DropBtn, Theme.Border, 1, 0.35)
     local selectedMap = {}
-
     local function OpenPopup()
-        if PopupOverlay.Visible and ActivePopupBtn == DropBtn then
-            ClosePopup()
-            return
-        end
-
-        ActivePopupBtn = DropBtn
-        PopupBackdrop.Visible = true
-        PopupOverlay.Visible = true
-        PopupSearch.Text = ""
-
-        for _, child in ipairs(PopupScroll:GetChildren()) do
-            if child:IsA("TextButton") then
-                child:Destroy()
-            end
-        end
-
+        if PopupOverlay.Visible and ActivePopupBtn == DropBtn then ClosePopup(); return end
+        ActivePopupBtn = DropBtn; PopupBackdrop.Visible = true; PopupOverlay.Visible = true; PopupSearch.Text = ""
+        for _, child in ipairs(PopupScroll:GetChildren()) do if child:IsA("TextButton") then child:Destroy() end end
         local itemButtons = {}
         for _, opt in ipairs(options) do
             local isSel = selectedMap[opt] == true
-            local ItemBtn = Create("TextButton", {
-                Size = UDim2.new(1, -4, 0, 28),
-                BackgroundColor3 = Color3.fromRGB(126, 34, 206),
-                BackgroundTransparency = isSel and 0.45 or 0.85,
-                Text = (isSel and "  [x] " or "  [ ] ") .. opt,
-                TextColor3 = Color3.fromRGB(255, 255, 255),
-                TextSize = 12,
-                Font = Enum.Font.Gotham,
-                TextXAlignment = Enum.TextXAlignment.Left,
-                ZIndex = 52,
-            }, PopupScroll)
+            local ItemBtn = Create("TextButton", { Size = UDim2.new(1, -4, 0, 28), BackgroundColor3 = Color3.fromRGB(126, 34, 206), BackgroundTransparency = isSel and 0.45 or 0.85, Text = (isSel and "  [x] " or "  [ ] ") .. opt, TextColor3 = Color3.fromRGB(255, 255, 255), TextSize = 12, Font = Enum.Font.Gotham, TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 52 }, PopupScroll)
             Corner(ItemBtn, 6)
-
             ItemBtn.MouseButton1Click:Connect(function()
                 if multiSelect then
                     selectedMap[opt] = not selectedMap[opt]
                     local nowSel = selectedMap[opt]
                     ItemBtn.Text = (nowSel and "  [x] " or "  [ ] ") .. opt
                     ItemBtn.BackgroundTransparency = nowSel and 0.45 or 0.85
-
                     local chosen = {}
-                    for k, v in pairs(selectedMap) do
-                        if v then table.insert(chosen, k) end
-                    end
+                    for k, v in pairs(selectedMap) do if v then table.insert(chosen, k) end end
                     DropBtn.Text = (#chosen > 0 and table.concat(chosen, ", ") or (defaultText or "Select")) .. "  >"
                     if callback then callback(chosen) end
                 else
@@ -3417,19 +2584,14 @@ local function AddDropdown(parent, labelText, options, defaultText, callback, mu
                     if callback then callback(opt) end
                 end
             end)
-
             table.insert(itemButtons, { btn = ItemBtn, lower = opt:lower() })
         end
-
         if PopupSearchConn then PopupSearchConn:Disconnect() end
         PopupSearchConn = PopupSearch:GetPropertyChangedSignal("Text"):Connect(function()
             local q = PopupSearch.Text:lower()
-            for _, item in ipairs(itemButtons) do
-                item.btn.Visible = (q == "" or item.lower:find(q, 1, true) ~= nil)
-            end
+            for _, item in ipairs(itemButtons) do item.btn.Visible = (q == "" or item.lower:find(q, 1, true) ~= nil) end
         end)
     end
-
     DropBtn.MouseButton1Click:Connect(OpenPopup)
 end
 
@@ -3443,74 +2605,20 @@ local KillerPage   = CreateTab("Killer", 4)
 local AimPage      = CreateTab("Aim", 5)
 local PlayerPage   = CreateTab("Player", 6)
 
--- 1. INFO
-local WelcomeCard = Create("Frame", {
-    Size = UDim2.new(1, 0, 0, 68),
-    BackgroundColor3 = Theme.BgCard,
-    BackgroundTransparency = 0.35,
-}, InfoPage)
-Corner(WelcomeCard, 8)
-Stroke(WelcomeCard, Theme.Border, 1, 0.35)
-
-Create("TextLabel", {
-    Size = UDim2.new(1, -24, 0, 24),
-    Position = UDim2.fromOffset(14, 12),
-    BackgroundTransparency = 1,
-    Text = "Welcome to ZedHub, " .. LocalPlayer.Name .. "!",
-    TextColor3 = Theme.TextWhite,
-    TextSize = 16,
-    Font = Enum.Font.GothamBold,
-    TextXAlignment = Enum.TextXAlignment.Left,
-}, WelcomeCard)
-
-Create("TextLabel", {
-    Size = UDim2.new(1, -24, 0, 18),
-    Position = UDim2.fromOffset(14, 38),
-    BackgroundTransparency = 1,
-    Text = "ESP V2 + Bypass Gate + Killer Combat + Jason Retrigger & Flask Laser.",
-    TextColor3 = Theme.TextMuted,
-    TextSize = 11,
-    Font = Enum.Font.Gotham,
-    TextXAlignment = Enum.TextXAlignment.Left,
-}, WelcomeCard)
-
-Create("TextLabel", {
-    Size = UDim2.new(1, 0, 0, 20),
-    BackgroundTransparency = 1,
-    Text = "  SYSTEM STATUS",
-    TextColor3 = Theme.AccentGlow,
-    TextSize = 11,
-    Font = Enum.Font.GothamBold,
-    TextXAlignment = Enum.TextXAlignment.Left,
-}, InfoPage)
+local WelcomeCard = Create("Frame", { Size = UDim2.new(1, 0, 0, 68), BackgroundColor3 = Theme.BgCard, BackgroundTransparency = 0.35 }, InfoPage)
+Corner(WelcomeCard, 8); Stroke(WelcomeCard, Theme.Border, 1, 0.35)
+Create("TextLabel", { Size = UDim2.new(1, -24, 0, 24), Position = UDim2.fromOffset(14, 12), BackgroundTransparency = 1, Text = "Welcome to ZedHub, " .. LocalPlayer.Name .. "!", TextColor3 = Theme.TextWhite, TextSize = 16, Font = Enum.Font.GothamBold, TextXAlignment = Enum.TextXAlignment.Left }, WelcomeCard)
+Create("TextLabel", { Size = UDim2.new(1, -24, 0, 18), Position = UDim2.fromOffset(14, 38), BackgroundTransparency = 1, Text = "ESP V2 + Bypass Gate + Killer Combat + Beat Killer + Jason & Flask.", TextColor3 = Theme.TextMuted, TextSize = 11, Font = Enum.Font.Gotham, TextXAlignment = Enum.TextXAlignment.Left }, WelcomeCard)
+Create("TextLabel", { Size = UDim2.new(1, 0, 0, 20), BackgroundTransparency = 1, Text = "  SYSTEM STATUS", TextColor3 = Theme.AccentGlow, TextSize = 11, Font = Enum.Font.GothamBold, TextXAlignment = Enum.TextXAlignment.Left }, InfoPage)
 
 local StatusGrid = Create("Frame", { Size = UDim2.new(1, 0, 0, 120), BackgroundTransparency = 1 }, InfoPage)
 Create("UIGridLayout", { CellSize = UDim2.new(0.49, 0, 0, 54), CellPadding = UDim2.new(0.02, 0, 0, 8) }, StatusGrid)
 
 local function AddStatusCard(title, val)
     local Card = Create("Frame", { BackgroundColor3 = Theme.BgCard, BackgroundTransparency = 0.35 }, StatusGrid)
-    Corner(Card, 8)
-    Stroke(Card, Theme.Border, 1, 0.35)
-    Create("TextLabel", {
-        Size = UDim2.new(1, -16, 0, 16),
-        Position = UDim2.fromOffset(12, 9),
-        BackgroundTransparency = 1,
-        Text = title,
-        TextColor3 = Theme.TextMuted,
-        TextSize = 10,
-        Font = Enum.Font.GothamBold,
-        TextXAlignment = Enum.TextXAlignment.Left,
-    }, Card)
-    local ValLabel = Create("TextLabel", {
-        Size = UDim2.new(1, -16, 0, 20),
-        Position = UDim2.fromOffset(12, 26),
-        BackgroundTransparency = 1,
-        Text = val,
-        TextColor3 = Theme.TextWhite,
-        TextSize = 13,
-        Font = Enum.Font.GothamBold,
-        TextXAlignment = Enum.TextXAlignment.Left,
-    }, Card)
+    Corner(Card, 8); Stroke(Card, Theme.Border, 1, 0.35)
+    Create("TextLabel", { Size = UDim2.new(1, -16, 0, 16), Position = UDim2.fromOffset(12, 9), BackgroundTransparency = 1, Text = title, TextColor3 = Theme.TextMuted, TextSize = 10, Font = Enum.Font.GothamBold, TextXAlignment = Enum.TextXAlignment.Left }, Card)
+    local ValLabel = Create("TextLabel", { Size = UDim2.new(1, -16, 0, 20), Position = UDim2.fromOffset(12, 26), BackgroundTransparency = 1, Text = val, TextColor3 = Theme.TextWhite, TextSize = 13, Font = Enum.Font.GothamBold, TextXAlignment = Enum.TextXAlignment.Left }, Card)
     return ValLabel
 end
 
@@ -3520,7 +2628,7 @@ AddStatusCard("GAME TARGET", "Violence District")
 local UptimeLabel = AddStatusCard("SESSION UPTIME", "00:00:00")
 local PingLabel = AddStatusCard("PING TIME", "0 ms")
 
--- 2. VISUAL & ESP
+-- Visual
 local PlayerEspSec = CreateAccordion(VisualPage, "Player ESP V2", true)
 AddToggle(PlayerEspSec, "ESP Survivor", false, function(s) States.ESP_Survivor = s end)
 AddToggle(PlayerEspSec, "ESP Killer", false, function(s) States.ESP_Killer = s end)
@@ -3539,18 +2647,12 @@ AddToggle(WorldEspSec, "ESP SCP / Zombie", false, function(s) States.ESP_Zombie 
 
 local EnvSec = CreateAccordion(VisualPage, "Environment & Camera", false)
 AddToggle(EnvSec, "Fullbright", false, function(s) States.Fullbright = s end)
-AddToggle(EnvSec, "No Fog", false, function(s)
-    States.NoFog = s
-    if s then RemoveFog() else RestoreFog() end
-end)
+AddToggle(EnvSec, "No Fog", false, function(s) States.NoFog = s; if s then RemoveFog() else RestoreFog() end end)
 AddDropdown(EnvSec, "Weather / Sky Theme", {
     "Default", "Christmas (Snow)", "Heavy Rain (Storm)", "Autumn (Musim Gugur)",
     "Cherry Blossom (Sakura)", "Sunset (Golden Hour)", "Blood Moon (Spooky)",
     "Toxic Wasteland", "Vaporwave (Synthwave)", "Midnight (Pitch Black)",
-}, "Default", function(v)
-    States.WeatherTheme = v
-    VD_ApplyWeather(v)
-end, false)
+}, "Default", function(v) States.WeatherTheme = v; VD_ApplyWeather(v) end, false)
 AddInput(EnvSec, "Camera FOV", "70", "70", function(v) States.CameraFOV = tonumber(v) or 70 end)
 AddToggle(EnvSec, "Third Person (Killer)", false, function(s) States.ThirdPersonKiller = s end)
 AddToggle(EnvSec, "Shift Lock", false, function(s) States.ShiftLock = s end)
@@ -3558,12 +2660,9 @@ AddToggle(EnvSec, "Infinity Zoom Out", false, function(s) States.InfinityZoom = 
 AddToggle(EnvSec, "No Cutscene", false, function(s) States.NoCutscene = s end)
 AddToggle(EnvSec, "Game Info Panel", false, function(s) States.GameInfoPanel = s end)
 AddToggle(EnvSec, "Hide Survivor Icon", false, function(s) States.HideSurvivorIcon = s end)
-AddToggle(EnvSec, "Hook Counter", false, function(s)
-    States.HookCounter = s
-    KYS_UpdateHookCounter(s)
-end)
+AddToggle(EnvSec, "Hook Counter", false, function(s) States.HookCounter = s; KYS_UpdateHookCounter(s) end)
 
--- 3. SURVIVOR
+-- Survivor
 local SkillSec = CreateAccordion(SurvivorPage, "Skillcheck & Vault", true)
 AddToggle(SkillSec, "Auto Skillcheck", false, function(s) States.AutoSkillcheck = s end)
 AddDropdown(SkillSec, "Skillcheck Mode", {"Normal", "Perfect", "Instant"}, "Perfect", function(v) States.SkillcheckMode = v end, false)
@@ -3577,136 +2676,52 @@ AddToggle(SkillSec, "Auto Dodge Spear", false, function(s) States.AutoDodgeSpear
 local ParrySec = CreateAccordion(SurvivorPage, "Parry & Survival", false)
 AddToggle(ParrySec, "Auto Parry", false, function(s) States.AutoParry = s end)
 AddToggle(ParrySec, "Auto Parry Agresif", false, function(s) States.AutoParryAggressive = s end)
-AddInput(ParrySec, "Parry Distance Trigger (2-25)", "8", "8", function(v)
-    States.ParryRange = math.clamp(tonumber(v) or 8, 2, 25)
-end)
-AddToggle(ParrySec, "Fake Parry Button", false, function(s)
-    States.FakeParryEnabled = s
-    SyncFakeParryVisibility()
-end)
+AddInput(ParrySec, "Parry Distance Trigger (2-25)", "8", "8", function(v) States.ParryRange = math.clamp(tonumber(v) or 8, 2, 25) end)
+AddToggle(ParrySec, "Fake Parry Button", false, function(s) States.FakeParryEnabled = s; SyncFakeParryVisibility() end)
 AddDropdown(ParrySec, "Fake Parry Item", {"Enten", "Stopwatch", "Fih", "BloodShield"}, "Enten", function(v) States.FakeParryType = v end, false)
 AddButton(ParrySec, "Trigger Fake Parry", "Execute", true, function() VD_PlayFakeParry() end)
 AddButton(ParrySec, "Reset Parry Lock", "Reset", false, function()
     ResetParryState()
-    for kChar in pairs(ParryAttached) do
-        ClearParryConnections(kChar)
-    end
-    for _, p in ipairs(Players:GetPlayers()) do
-        TryAttachParry(p)
-    end
+    for kChar in pairs(ParryAttached) do ClearParryConnections(kChar) end
+    for _, p in ipairs(Players:GetPlayers()) do TryAttachParry(p) end
 end)
-AddToggle(ParrySec, "Fake Generator", false, function(s)
-    States.FakeGenerator = s
-    SyncFakeGenVisibility()
-end)
+AddToggle(ParrySec, "Fake Generator", false, function(s) States.FakeGenerator = s; SyncFakeGenVisibility() end)
 AddToggle(ParrySec, "Aura Heal (Self)", false, function(s) States.AuraHealSelf = s end)
 AddToggle(ParrySec, "Aura Heal (All)", false, function(s) States.AuraHealAll = s end)
 AddToggle(ParrySec, "Anti Knock", false, function(s) States.AntiKnock = s end)
-AddToggle(ParrySec, "First Person (Survivor)", false, function(s)
-    States.FirstPersonSurvivor = s
-    VD.SURV_FirstPerson = s
-    if not s then RestoreFirstPersonCamera() end
-end)
-AddToggle(ParrySec, "Boost Gen Bypass", false, function(s)
-    States.BoostGenBypass = s
-    GenBypass.Enabled = s
-    GenBypass.CacheTimer = 0
-    table.clear(GenBypass.Processed)
-    GB_UpdateButton()
-end)
+AddToggle(ParrySec, "First Person (Survivor)", false, function(s) States.FirstPersonSurvivor = s; VD.SURV_FirstPerson = s; if not s then RestoreFirstPersonCamera() end end)
+AddToggle(ParrySec, "Boost Gen Bypass", false, function(s) States.BoostGenBypass = s; GenBypass.Enabled = s; GenBypass.CacheTimer = 0; table.clear(GenBypass.Processed); GB_UpdateButton() end)
 AddToggle(ParrySec, "Fake Perks", false, function(s) States.FakePerks = s end)
-AddToggle(ParrySec, "Bypass Gate", false, function(s)
-    States.BypassGate = s
-    VD.BypassGate = s
-    VD._KystBypassGate = 0
-    if s then VD_UpdateBypassGate() else VD_RestoreGateParts() end
-end)
-AddToggle(ParrySec, "Beat Survivor", false, function(s)
-    States.BeatSurvivor = s
-    if s then VD_RunBeatSurvivor() end
-end)
+AddToggle(ParrySec, "Bypass Gate", false, function(s) States.BypassGate = s; VD.BypassGate = s; VD._KystBypassGate = 0; if s then VD_UpdateBypassGate() else VD_RestoreGateParts() end end)
+AddToggle(ParrySec, "Beat Survivor", false, function(s) States.BeatSurvivor = s; if s then VD_RunBeatSurvivor() end end)
 AddButton(ParrySec, "Beat Survivor Now", "Escape", true, function() VD_RunBeatSurvivor() end)
-AddToggle(ParrySec, "Flee Killer", false, function(s)
-    States.FleeKiller = s
-    VD.SURV_FleeKiller = s
-end)
-AddInput(ParrySec, "Flee Distance", "40", "40", function(v)
-    States.FleeDistance = math.max(tonumber(v) or 40, 10)
-    VD.SURV_FleeDistance = States.FleeDistance
-end)
+AddToggle(ParrySec, "Flee Killer", false, function(s) States.FleeKiller = s; VD.SURV_FleeKiller = s end)
+AddInput(ParrySec, "Flee Distance", "40", "40", function(v) States.FleeDistance = math.max(tonumber(v) or 40, 10); VD.SURV_FleeDistance = States.FleeDistance end)
 
--- 4. KILLER
+-- Killer
 local CombatSec = CreateAccordion(KillerPage, "Combat & Hitbox", true)
-AddToggle(CombatSec, "Auto Attack", false, function(s)
-    States.AUTO_Attack = s
-    VD.AUTO_Attack = s
-end)
-AddInput(CombatSec, "Auto Attack Range", "12", "12", function(v)
-    States.AUTO_AttackRange = math.clamp(tonumber(v) or 12, 4, 30)
-    VD.AUTO_AttackRange = States.AUTO_AttackRange
-end)
-AddToggle(CombatSec, "Hitbox Expand", false, function(s)
-    States.HITBOX_Enabled = s
-    VD.HITBOX_Enabled = s
-    pcall(KYS_UpdateHitboxes)
-end)
-AddInput(CombatSec, "Hitbox Size", "10", "10", function(v)
-    States.HITBOX_Size = math.clamp(tonumber(v) or 10, 2, 50)
-    VD.HITBOX_Size = States.HITBOX_Size
-    pcall(KYS_UpdateHitboxes)
-end)
-AddToggle(CombatSec, "Infinite Lunge", false, function(s)
-    States.KILLER_InfLunge = s
-    VD.KILLER_InfLunge = s
-    pcall(VD_UpdateInfiniteLunge)
-end)
+AddToggle(CombatSec, "Auto Attack", false, function(s) States.AUTO_Attack = s; VD.AUTO_Attack = s end)
+AddInput(CombatSec, "Auto Attack Range", "12", "12", function(v) States.AUTO_AttackRange = math.clamp(tonumber(v) or 12, 4, 30); VD.AUTO_AttackRange = States.AUTO_AttackRange end)
+AddToggle(CombatSec, "Hitbox Expand", false, function(s) States.HITBOX_Enabled = s; VD.HITBOX_Enabled = s; pcall(KYS_UpdateHitboxes) end)
+AddInput(CombatSec, "Hitbox Size", "10", "10", function(v) States.HITBOX_Size = math.clamp(tonumber(v) or 10, 2, 50); VD.HITBOX_Size = States.HITBOX_Size; pcall(KYS_UpdateHitboxes) end)
+AddToggle(CombatSec, "Infinite Lunge", false, function(s) States.KILLER_InfLunge = s; VD.KILLER_InfLunge = s; pcall(VD_UpdateInfiniteLunge) end)
 AddToggle(CombatSec, "Target Lock", false, function(s) States.TargetLock = s end)
-AddToggle(CombatSec, "Beat Killer", false, function(s) States.BeatKiller = s end)
+AddToggle(CombatSec, "Beat Killer", false, function(s)
+    States.BeatKiller = s
+    VD.BEAT_Killer = s
+    if not s then VD._KillerTarget = nil end
+end)
 
 local AbilSec = CreateAccordion(KillerPage, "Abilities & Map Control", false)
 AddDropdown(AbilSec, "Killer Ability", {"None", "Abyssal Burst", "Hidden Leap", "Jeff Frenzy", "Jason Lake Mist", "Myers Grab", "Fake Attack", "Custom Masked"}, "None", function(v) States.KillerAbility = v end, false)
 AddButton(AbilSec, "Trigger Ability", "Use", true, function() end)
-AddToggle(AbilSec, "Abyss Cooldown Bypass", false, function(s)
-    States.KILLER_BypassCooldown = s
-    VD.KILLER_BypassCooldown = s
-    if s then KYS_StartAbyssCooldownBypass() else KYS_StopAbyssCooldownBypass() end
-end)
-AddToggle(AbilSec, "Jeff Infinite Frenzy", false, function(s)
-    States.KILLER_InfFrenzy = s
-    VD.KILLER_InfFrenzy = s
-    if s then KYS_StartJeffCooldownBypass() else KYS_StopJeffCooldownBypass() end
-end)
-AddToggle(AbilSec, "Jason Lake Mist Bypass", false, function(s)
-    States.KILLER_InfLakeMist = s
-    VD.KILLER_InfLakeMist = s
-    if s then
-        KYS_StartSlasherCooldownBypass("LakeMist")
-    else
-        KYS_StopSlasherCooldownBypass("LakeMist")
-    end
-end)
-AddToggle(AbilSec, "Jason Pursuit Bypass", false, function(s)
-    States.KILLER_InfPursuit = s
-    VD.KILLER_InfPursuit = s
-    if s then
-        KYS_StartSlasherCooldownBypass("Pursuit")
-    else
-        KYS_StopSlasherCooldownBypass("Pursuit")
-    end
-end)
-AddToggle(AbilSec, "Hidden Leap Bypass", false, function(s)
-    States.KILLER_BypassLeap = s
-    VD.KILLER_BypassLeap = s
-    if s then KYS_StartHiddenCooldownBypass() else KYS_StopHiddenCooldownBypass() end
-end)
-AddToggle(AbilSec, "Fake Attack (Bait Parry)", false, function(s)
-    KYS_ToggleFakeAttack(s)
-end)
-AddToggle(AbilSec, "Cure Flask Laser", false, function(s)
-    States.KILLER_FlaskLaser = s
-    VD.KILLER_FlaskLaser = s
-    if s then KYS_StartCureFlaskLaser() else KYS_StopCureFlaskLaser() end
-end)
+AddToggle(AbilSec, "Abyss Cooldown Bypass", false, function(s) States.KILLER_BypassCooldown = s; VD.KILLER_BypassCooldown = s; if s then KYS_StartAbyssCooldownBypass() else KYS_StopAbyssCooldownBypass() end end)
+AddToggle(AbilSec, "Jeff Infinite Frenzy", false, function(s) States.KILLER_InfFrenzy = s; VD.KILLER_InfFrenzy = s; if s then KYS_StartJeffCooldownBypass() else KYS_StopJeffCooldownBypass() end end)
+AddToggle(AbilSec, "Jason Lake Mist Bypass", false, function(s) States.KILLER_InfLakeMist = s; VD.KILLER_InfLakeMist = s; if s then KYS_StartSlasherCooldownBypass("LakeMist") else KYS_StopSlasherCooldownBypass("LakeMist") end end)
+AddToggle(AbilSec, "Jason Pursuit Bypass", false, function(s) States.KILLER_InfPursuit = s; VD.KILLER_InfPursuit = s; if s then KYS_StartSlasherCooldownBypass("Pursuit") else KYS_StopSlasherCooldownBypass("Pursuit") end end)
+AddToggle(AbilSec, "Hidden Leap Bypass", false, function(s) States.KILLER_BypassLeap = s; VD.KILLER_BypassLeap = s; if s then KYS_StartHiddenCooldownBypass() else KYS_StopHiddenCooldownBypass() end end)
+AddToggle(AbilSec, "Fake Attack (Bait Parry)", false, function(s) KYS_ToggleFakeAttack(s) end)
+AddToggle(AbilSec, "Cure Flask Laser", false, function(s) States.KILLER_FlaskLaser = s; VD.KILLER_FlaskLaser = s; if s then KYS_StartCureFlaskLaser() else KYS_StopCureFlaskLaser() end end)
 AddToggle(AbilSec, "Auto Hook", false, function(s) States.AutoHook = s end)
 AddToggle(AbilSec, "Destroy Pallets", false, function(s) States.DestroyPallets = s end)
 AddToggle(AbilSec, "Auto Kick Generator", false, function(s) States.AutoKickGen = s end)
@@ -3717,7 +2732,7 @@ AddToggle(AbilSec, "Anti Blind", false, function(s) States.AntiBlind = s end)
 AddToggle(AbilSec, "Remove PalletWrong", false, function(s) States.RemovePalletWrong = s end)
 AddToggle(AbilSec, "No Slowdown", false, function(s) States.NoSlowdown = s end)
 
--- 5. AIM
+-- Aim
 local AimbotSec = CreateAccordion(AimPage, "Aimbot & Crosshair", true)
 AddToggle(AimbotSec, "Aimbot", false, function(s) States.Aimbot = s end)
 AddInput(AimbotSec, "Aim FOV", "120", "120", function(v) States.AimFOV = tonumber(v) or 120 end)
@@ -3734,7 +2749,7 @@ AddToggle(SilentSec, "Silent Aim Flask (Cure)", false, function(s) States.Silent
 AddToggle(SilentSec, "Silent Aim ToF", false, function(s) States.SilentToF = s end)
 AddToggle(SilentSec, "Silent Aim Flashlight", false, function(s) States.SilentFlashlight = s end)
 
--- 6. PLAYER & MAPPING
+-- Player
 local TpSec = CreateAccordion(PlayerPage, "Teleport & Radar", true)
 AddDropdown(TpSec, "Teleport Target", {"Generator", "Gate", "Hook"}, "Generator", function(v) States.TeleportTarget = v end, false)
 AddButton(TpSec, "Teleport Now", "Teleport", true, function() end)
@@ -3771,19 +2786,12 @@ SelectInfo()
 local UsedPalletDrops = {}
 
 local function FindRemoteByHints(hints)
-    local ok, list = pcall(function()
-        return ReplicatedStorage:GetDescendants()
-    end)
+    local ok, list = pcall(function() return ReplicatedStorage:GetDescendants() end)
     if not ok then return nil end
-
     for _, inst in ipairs(list) do
         if inst:IsA("RemoteEvent") or inst:IsA("RemoteFunction") then
             local n = inst.Name:lower()
-            for _, h in ipairs(hints) do
-                if n:find(h, 1, true) then
-                    return inst
-                end
-            end
+            for _, h in ipairs(hints) do if n:find(h, 1, true) then return inst end end
         end
     end
     return nil
@@ -3792,15 +2800,9 @@ end
 local function FireSkillcheckRemote(mode)
     local remote = FindRemoteByHints({ "skillcheck", "skill_check", "qte", "repaircheck" })
     if not remote or not remote:IsA("RemoteEvent") then return false end
-
     local payload = (mode == "Instant" or mode == "Perfect") and "Perfect" or "Success"
-    local ok = pcall(function()
-        remote:FireServer(true, payload)
-    end)
-    if not ok then
-        pcall(function()
-            remote:FireServer(payload)
-        end)
+    if not pcall(function() remote:FireServer(true, payload) end) then
+        pcall(function() remote:FireServer(payload) end)
     end
     return true
 end
@@ -3808,36 +2810,17 @@ end
 local function HandleSkillcheckGui(gui)
     if not gui or not (gui:IsA("ScreenGui") or gui:IsA("Frame")) then return end
     local nameLower = gui.Name:lower()
-    if not (nameLower:find("skill") or nameLower:find("qte") or nameLower:find("check")) then
-        return
-    end
-
-    if States.HideSkillcheckUI and gui:IsA("ScreenGui") then
-        gui.Enabled = false
-    end
-
+    if not (nameLower:find("skill") or nameLower:find("qte") or nameLower:find("check")) then return end
+    if States.HideSkillcheckUI and gui:IsA("ScreenGui") then gui.Enabled = false end
     if not States.AutoSkillcheck then return end
-
-    if FireSkillcheckRemote(States.SkillcheckMode) then
-        return
-    end
-
-    local delayTime = (States.SkillcheckMode == "Instant") and 0
-        or (States.SkillcheckMode == "Perfect" and 0.08 or 0.18)
-
+    if FireSkillcheckRemote(States.SkillcheckMode) then return end
+    local delayTime = (States.SkillcheckMode == "Instant") and 0 or (States.SkillcheckMode == "Perfect" and 0.08 or 0.18)
     task.delay(delayTime, function()
         if not States.AutoSkillcheck or not gui.Parent then return end
         for _, obj in ipairs(gui:GetDescendants()) do
-            if obj:IsA("TextButton") or obj:IsA("ImageButton") then
-                if obj.Visible and obj.Active then
-                    pcall(function()
-                        if firesignal then
-                            firesignal(obj.MouseButton1Click)
-                            firesignal(obj.Activated)
-                        end
-                    end)
-                    break
-                end
+            if (obj:IsA("TextButton") or obj:IsA("ImageButton")) and obj.Visible and obj.Active then
+                pcall(function() if firesignal then firesignal(obj.MouseButton1Click); firesignal(obj.Activated) end end)
+                break
             end
         end
         if VirtualInputManager and States.SkillcheckMode == "Instant" then
@@ -3853,13 +2836,9 @@ end
 local function HookSkillcheckListeners()
     local pg = LocalPlayer:FindFirstChild("PlayerGui")
     if not pg then return end
-    for _, child in ipairs(pg:GetChildren()) do
-        HandleSkillcheckGui(child)
-    end
+    for _, child in ipairs(pg:GetChildren()) do HandleSkillcheckGui(child) end
     if SkillcheckGuiConn then SkillcheckGuiConn:Disconnect() end
-    SkillcheckGuiConn = pg.ChildAdded:Connect(function(child)
-        HandleSkillcheckGui(child)
-    end)
+    SkillcheckGuiConn = pg.ChildAdded:Connect(function(child) HandleSkillcheckGui(child) end)
 end
 HookSkillcheckListeners()
 
@@ -3868,14 +2847,11 @@ local function ApplyVaultSpeedToAnimator(char)
     local hum = char:FindFirstChildOfClass("Humanoid")
     local animator = hum and hum:FindFirstChildOfClass("Animator")
     if not animator then return end
-
     local mult = math.clamp(tonumber(States.VaultSpeed) or 1.5, 1, 4)
     for _, track in ipairs(animator:GetPlayingAnimationTracks()) do
         local n = (track.Name or ""):lower()
         if n:find("vault") or n:find("window") or n:find("pallet") or n:find("climb") or n:find("jump") then
-            pcall(function()
-                track:AdjustSpeed(mult)
-            end)
+            pcall(function() track:AdjustSpeed(mult) end)
         end
     end
 end
@@ -3883,18 +2859,10 @@ end
 local function ClickMobileActionButton()
     local pg = LocalPlayer:FindFirstChild("PlayerGui")
     local mobGui = pg and pg:FindFirstChild("Survivor-mob")
-    local controls = mobGui and mobGui:FindFirstChild("Controls")
-    local actionBtn = controls and controls:FindFirstChild("action")
-
+    local actionBtn = mobGui and mobGui:FindFirstChild("Controls") and mobGui.Controls:FindFirstChild("action")
     if actionBtn and actionBtn:IsA("GuiButton") and actionBtn.Visible then
         local clicked = false
-        pcall(function()
-            if firesignal then
-                firesignal(actionBtn.MouseButton1Click)
-                firesignal(actionBtn.Activated)
-                clicked = true
-            end
-        end)
+        pcall(function() if firesignal then firesignal(actionBtn.MouseButton1Click); firesignal(actionBtn.Activated); clicked = true end end)
         if not clicked and VirtualInputManager then
             local pos = actionBtn.AbsolutePosition + (actionBtn.AbsoluteSize / 2)
             pcall(function()
@@ -3913,7 +2881,6 @@ local function TriggerNearbyPrompt(keywordList, maxDist)
     local char = LocalPlayer.Character
     local root = char and char:FindFirstChild("HumanoidRootPart")
     if not root then return false end
-
     local bestPrompt, bestDist = nil, maxDist
     for _, obj in ipairs(workspace:GetDescendants()) do
         if obj:IsA("ProximityPrompt") and obj.Enabled then
@@ -3923,28 +2890,15 @@ local function TriggerNearbyPrompt(keywordList, maxDist)
                 local d = (root.Position - part.Position).Magnitude
                 if d <= bestDist then
                     local fullName = (obj.Name .. " " .. obj.ActionText .. " " .. (parent and parent.Name or "")):lower()
-                    for _, kw in ipairs(keywordList) do
-                        if fullName:find(kw, 1, true) then
-                            bestDist = d
-                            bestPrompt = obj
-                            break
-                        end
-                    end
+                    for _, kw in ipairs(keywordList) do if fullName:find(kw, 1, true) then bestDist = d; bestPrompt = obj; break end end
                 end
             end
         end
     end
-
     if bestPrompt then
         pcall(function()
-            if fireproximityprompt then
-                fireproximityprompt(bestPrompt)
-            else
-                bestPrompt:InputHoldBegin()
-                task.delay(0.05, function()
-                    pcall(function() bestPrompt:InputHoldEnd() end)
-                end)
-            end
+            if fireproximityprompt then fireproximityprompt(bestPrompt)
+            else bestPrompt:InputHoldBegin(); task.delay(0.05, function() pcall(function() bestPrompt:InputHoldEnd() end) end) end
         end)
         return true
     end
@@ -3953,62 +2907,39 @@ end
 
 local function GetPalletDropRemote()
     local remotes = ReplicatedStorage:FindFirstChild("Remotes")
-    local palletFold = remotes and remotes:FindFirstChild("Pallet")
-    local dropEvent = palletFold and palletFold:FindFirstChild("PalletDropEvent")
-    if dropEvent and dropEvent:IsA("RemoteEvent") then
-        return dropEvent
-    end
-    return nil
+    local dropEvent = remotes and remotes:FindFirstChild("Pallet") and remotes.Pallet:FindFirstChild("PalletDropEvent")
+    return (dropEvent and dropEvent:IsA("RemoteEvent")) and dropEvent or nil
 end
 
 local function FindPalletSlideTarget(model)
     if not model then return nil end
     local slide = model:FindFirstChild("PalletPointSlide")
     if slide then return slide end
-    for _, desc in ipairs(model:GetDescendants()) do
-        if desc.Name == "PalletPointSlide" then
-            return desc
-        end
-    end
+    for _, desc in ipairs(model:GetDescendants()) do if desc.Name == "PalletPointSlide" then return desc end end
     return model:FindFirstChild("PalletPoint", true)
 end
 
 local function FirePalletDropEvent(model)
     local dropEvent = GetPalletDropRemote()
-    if not dropEvent or not model then return false end
-
     local target = FindPalletSlideTarget(model)
-    if not target then return false end
-
-    local ok = pcall(function()
-        dropEvent:FireServer(target)
-    end)
-    if ok then
-        UsedPalletDrops[model] = os.clock()
-        return true
-    end
+    if not dropEvent or not model or not target then return false end
+    local ok = pcall(function() dropEvent:FireServer(target) end)
+    if ok then UsedPalletDrops[model] = os.clock(); return true end
     return false
 end
 
 local function FindPalletPromptNear(rootPos, maxDist)
     local bestPrompt, bestDist = nil, maxDist
-
     for model, part in pairs(WorldReg.Palletwrong) do
         if model and model.Parent and ValidPart(part) then
             local d = (rootPos - part.Position).Magnitude
             if d <= maxDist then
                 for _, desc in ipairs(model:GetDescendants()) do
-                    if desc:IsA("ProximityPrompt") and desc.Enabled then
-                        if d < bestDist then
-                            bestDist = d
-                            bestPrompt = desc
-                        end
-                    end
+                    if desc:IsA("ProximityPrompt") and desc.Enabled and d < bestDist then bestDist = d; bestPrompt = desc end
                 end
             end
         end
     end
-
     if not bestPrompt then
         for _, obj in ipairs(workspace:GetDescendants()) do
             if obj:IsA("ProximityPrompt") and obj.Enabled then
@@ -4018,46 +2949,25 @@ local function FindPalletPromptNear(rootPos, maxDist)
                     local d = (rootPos - part.Position).Magnitude
                     if d <= bestDist then
                         local txt = (obj.Name .. " " .. obj.ActionText .. " " .. (parent and parent.Name or "")):lower()
-                        if txt:find("pallet") or txt:find("drop") or txt:find("pull") or txt:find("interact") then
-                            bestDist = d
-                            bestPrompt = obj
-                        end
+                        if txt:find("pallet") or txt:find("drop") or txt:find("pull") or txt:find("interact") then bestDist = d; bestPrompt = obj end
                     end
                 end
             end
         end
     end
-
     return bestPrompt
 end
 
 local function FirePalletDropFallback(nearPalletModel)
-    if FirePalletDropEvent(nearPalletModel) then
-        return true
-    end
-    if ClickMobileActionButton() then
-        return true
-    end
-    local char = LocalPlayer.Character
-    local root = char and char:FindFirstChild("HumanoidRootPart")
+    if FirePalletDropEvent(nearPalletModel) or ClickMobileActionButton() then return true end
+    local root = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
     if root then
         local prompt = FindPalletPromptNear(root.Position, 9.5)
         if prompt then
             local fired = false
-            pcall(function()
-                if fireproximityprompt then
-                    fireproximityprompt(prompt)
-                    fired = true
-                end
-            end)
+            pcall(function() if fireproximityprompt then fireproximityprompt(prompt); fired = true end end)
             if not fired then
-                pcall(function()
-                    prompt:InputHoldBegin()
-                    task.delay(0.06, function()
-                        pcall(function() prompt:InputHoldEnd() end)
-                    end)
-                    fired = true
-                end)
+                pcall(function() prompt:InputHoldBegin(); task.delay(0.06, function() pcall(function() prompt:InputHoldEnd() end) end); fired = true end)
             end
             if fired then return true end
         end
@@ -4066,58 +2976,37 @@ local function FirePalletDropFallback(nearPalletModel)
 end
 
 local function IsPalletReady(model, part)
-    if not model or not model.Parent or not part or not part.Parent then return false end
-    if IsPalletDestroyed(model) then return false end
+    if not model or not model.Parent or not part or not part.Parent or IsPalletDestroyed(model) then return false end
     local state = tostring(model:GetAttribute("State") or ""):lower()
-    if model:GetAttribute("Dropped") == true or model:GetAttribute("Down") == true or state:find("drop") or state:find("down") then
-        return false
-    end
-    return true
+    return not (model:GetAttribute("Dropped") == true or model:GetAttribute("Down") == true or state:find("drop") or state:find("down"))
 end
 
 local function CheckPalletReflex()
-    if not States.PalletReflex or IsSpectatorRole() then return end
-    if os.clock() - PalletReflexCooldown < 0.85 then return end
-
+    if not States.PalletReflex or IsSpectatorRole() or os.clock() - PalletReflexCooldown < 0.85 then return end
     local myChar = LocalPlayer.Character
     local myHRP = myChar and myChar:FindFirstChild("HumanoidRootPart")
     if not myHRP or IsDowned(myChar) then return end
-
     local nearPalletModel, nearPalletPos = nil, nil
     for model, part in pairs(WorldReg.Palletwrong) do
         local lastUsed = UsedPalletDrops[model]
         if (not lastUsed or os.clock() - lastUsed > 4.0) and IsPalletReady(model, part) then
             local slide = FindPalletSlideTarget(model)
             local refPos = (slide and slide:IsA("BasePart")) and slide.Position or part.Position
-            local dMe = (myHRP.Position - refPos).Magnitude
-            if dMe <= 7.5 then
-                nearPalletModel = model
-                nearPalletPos = refPos
-                break
-            end
+            if (myHRP.Position - refPos).Magnitude <= 7.5 then nearPalletModel = model; nearPalletPos = refPos; break end
         end
     end
     if not nearPalletPos then return end
-
-    local killerInZone = false
     for _, plr in ipairs(Players:GetPlayers()) do
         if plr ~= LocalPlayer and GetRole(plr) == "Killer" and plr.Character then
             local kHRP = plr.Character:FindFirstChild("HumanoidRootPart")
             if kHRP then
                 local predPos = kHRP.Position + (kHRP.AssemblyLinearVelocity * 0.14)
                 local distToPallet = math.min((kHRP.Position - nearPalletPos).Magnitude, (predPos - nearPalletPos).Magnitude)
-                local distToMe = (kHRP.Position - myHRP.Position).Magnitude
-                if distToPallet <= 6.5 and distToMe <= 11.5 then
-                    killerInZone = true
+                if distToPallet <= 6.5 and (kHRP.Position - myHRP.Position).Magnitude <= 11.5 then
+                    if FirePalletDropFallback(nearPalletModel) then PalletReflexCooldown = os.clock() end
                     break
                 end
             end
-        end
-    end
-
-    if killerInZone then
-        if FirePalletDropFallback(nearPalletModel) then
-            PalletReflexCooldown = os.clock()
         end
     end
 end
@@ -4127,211 +3016,121 @@ table.insert(SurvivorConnections, RunService.Heartbeat:Connect(function()
 
     local char = LocalPlayer.Character
     if char then
-        if States.SwiftVault or States.SwiftVaultV2 then
-            ApplyVaultSpeedToAnimator(char)
-        end
-
+        if States.SwiftVault or States.SwiftVaultV2 then ApplyVaultSpeedToAnimator(char) end
         if States.SwiftVaultV2 and os.clock() > VaultCooldown then
             local root = char:FindFirstChild("HumanoidRootPart")
-            if root then
-                local moved = TriggerNearbyPrompt({ "vault", "window", "slide" }, 7)
-                if moved then
-                    VaultCooldown = os.clock() + 0.65
-                    local look = root.CFrame.LookVector
-                    root.CFrame = root.CFrame + Vector3.new(look.X * 2.2, 0.35, look.Z * 2.2)
-                end
+            if root and TriggerNearbyPrompt({ "vault", "window", "slide" }, 7) then
+                VaultCooldown = os.clock() + 0.65
+                local look = root.CFrame.LookVector
+                root.CFrame = root.CFrame + Vector3.new(look.X * 2.2, 0.35, look.Z * 2.2)
             end
         end
     end
 
-    if States.AntiKnock then
-        pcall(VD_RunAntiKnock)
-    end
-
-    if States.BypassGate then
-        pcall(VD_UpdateBypassGate)
-    end
-
-    if States.FleeKiller then
-        pcall(VD_RunFleeKiller)
-    end
-
-    if States.BeatSurvivor and not VD._BeatSurvivorDone then
-        pcall(VD_RunBeatSurvivor)
-    end
-
+    if States.AntiKnock then pcall(VD_RunAntiKnock) end
+    if States.BypassGate then pcall(VD_UpdateBypassGate) end
+    if States.FleeKiller then pcall(VD_RunFleeKiller) end
+    if States.BeatSurvivor and not VD._BeatSurvivorDone then pcall(VD_RunBeatSurvivor) end
     CheckPalletReflex()
 
-    -- Killer Combat Loop (Beat Killer ditahan dulu sesuai permintaan)
     pcall(VD_UpdateInfiniteLunge)
     pcall(KYS_UpdateHitboxes)
     pcall(KYS_AutoAttack)
+    if States.BeatKiller then pcall(KYS_BeatGameKiller) end
+
     VD_SyncKillerBypassFlags()
-    if VD.KILLER_BypassCooldown and not getgenv().KYS_AbyssCooldownBypassConnection then
-        pcall(KYS_StartAbyssCooldownBypass)
-    end
-    if VD.KILLER_InfFrenzy and not getgenv().KYS_JeffCooldownBypassThread then
-        pcall(KYS_StartJeffCooldownBypass)
-    end
-    if VD.KILLER_InfLakeMist and not JasonRetrigger.Enabled.LakeMist then
-        pcall(KYS_StartSlasherCooldownBypass, "LakeMist")
-    end
-    if VD.KILLER_InfPursuit and not JasonRetrigger.Enabled.Pursuit then
-        pcall(KYS_StartSlasherCooldownBypass, "Pursuit")
-    end
-    if VD.KILLER_BypassLeap and not getgenv().KYS_HiddenLeapBypassThread then
-        pcall(KYS_StartHiddenCooldownBypass)
-    end
-    if VD.KILLER_FlaskLaser and not getgenv().KYS_CureFlaskLaserThread then
-        pcall(KYS_StartCureFlaskLaser)
-    end
+    if VD.KILLER_BypassCooldown and not getgenv().KYS_AbyssCooldownBypassConnection then pcall(KYS_StartAbyssCooldownBypass) end
+    if VD.KILLER_InfFrenzy and not getgenv().KYS_JeffCooldownBypassThread then pcall(KYS_StartJeffCooldownBypass) end
+    if VD.KILLER_InfLakeMist and not JasonRetrigger.Enabled.LakeMist then pcall(KYS_StartSlasherCooldownBypass, "LakeMist") end
+    if VD.KILLER_InfPursuit and not JasonRetrigger.Enabled.Pursuit then pcall(KYS_StartSlasherCooldownBypass, "Pursuit") end
+    if VD.KILLER_BypassLeap and not getgenv().KYS_HiddenLeapBypassThread then pcall(KYS_StartHiddenCooldownBypass) end
+    if VD.KILLER_FlaskLaser and not getgenv().KYS_CureFlaskLaserThread then pcall(KYS_StartCureFlaskLaser) end
 end))
 
--- ============================================================
--- AUTO PARRY SENSOR REFRESH LOOP (5s)
--- ============================================================
 task.spawn(function()
     while ESP_Running and ScreenGui.Parent do
         task.wait(5)
-        for _, p in ipairs(Players:GetPlayers()) do
-            TryAttachParry(p)
-        end
+        for _, p in ipairs(Players:GetPlayers()) do TryAttachParry(p) end
     end
 end)
 
--- ============================================================
--- FULLBRIGHT & WEATHER LIGHTING LOOP (0.5s)
--- ============================================================
 task.spawn(function()
     while ESP_Running and ScreenGui.Parent do
+        local presets = getgenv().VD_WeatherPresets or {}
         if States.Fullbright then
-            local weatherTheme = States.WeatherTheme and KYS_WeatherPresets[States.WeatherTheme]
+            local weatherTheme = States.WeatherTheme and presets[States.WeatherTheme]
             local keepWeatherLighting = States.WeatherTheme and States.WeatherTheme ~= "Default" and weatherTheme and weatherTheme.Lighting
             if keepWeatherLighting then
-                for k, v in pairs(weatherTheme.Lighting) do
-                    pcall(function() Lighting[k] = v end)
-                end
+                for k, v in pairs(weatherTheme.Lighting) do pcall(function() Lighting[k] = v end) end
                 Lighting.Brightness = math.max(Lighting.Brightness, 2)
                 Lighting.GlobalShadows = false
-                if States.NoFog then
-                    Lighting.FogStart = 0
-                    Lighting.FogEnd = 100000
-                end
+                if States.NoFog then Lighting.FogStart = 0; Lighting.FogEnd = 100000 end
             else
-                Lighting.Brightness     = 2
-                Lighting.ClockTime      = 14
-                Lighting.GlobalShadows  = false
-                Lighting.OutdoorAmbient = Color3.fromRGB(128, 128, 128)
-                Lighting.FogStart       = 0
-                Lighting.FogEnd         = 100000
+                Lighting.Brightness = 2; Lighting.ClockTime = 14; Lighting.GlobalShadows = false
+                Lighting.OutdoorAmbient = Color3.fromRGB(128, 128, 128); Lighting.FogStart = 0; Lighting.FogEnd = 100000
             end
             for _, v in ipairs(Lighting:GetChildren()) do
-                if v:IsA("Atmosphere") and v.Name ~= "VD_WeatherAtmosphere" then
-                    v.Density = 0; v.Offset = 0; v.Glare = 0; v.Haze = 0
-                end
+                if v:IsA("Atmosphere") and v.Name ~= "VD_WeatherAtmosphere" then v.Density = 0; v.Offset = 0; v.Glare = 0; v.Haze = 0 end
                 if v:IsA("BlurEffect") then v.Size = 0 end
                 if v:IsA("ColorCorrectionEffect") and v.Name ~= "VD_WeatherCC" then v.Enabled = false end
                 if v:IsA("SunRaysEffect") then v.Enabled = false end
             end
         else
-            if States.WeatherTheme and States.WeatherTheme ~= "Default" and KYS_WeatherPresets[States.WeatherTheme] then
-                local theme = KYS_WeatherPresets[States.WeatherTheme]
-                if theme.Lighting then
-                    for k, v in pairs(theme.Lighting) do
-                        pcall(function() Lighting[k] = v end)
-                    end
-                end
+            if States.WeatherTheme and States.WeatherTheme ~= "Default" and presets[States.WeatherTheme] then
+                local theme = presets[States.WeatherTheme]
+                if theme.Lighting then for k, v in pairs(theme.Lighting) do pcall(function() Lighting[k] = v end) end end
             else
-                Lighting.Brightness     = originalLighting.Brightness
-                Lighting.ClockTime      = originalLighting.ClockTime
-                Lighting.FogEnd         = States.NoFog and 100000 or originalLighting.FogEnd
-                Lighting.FogStart       = States.NoFog and 0 or (originalLighting.FogStart or 0)
-                Lighting.GlobalShadows  = originalLighting.GlobalShadows
-                Lighting.OutdoorAmbient = originalLighting.OutdoorAmbient
+                Lighting.Brightness = originalLighting.Brightness; Lighting.ClockTime = originalLighting.ClockTime
+                Lighting.FogEnd = States.NoFog and 100000 or originalLighting.FogEnd
+                Lighting.FogStart = States.NoFog and 0 or (originalLighting.FogStart or 0)
+                Lighting.GlobalShadows = originalLighting.GlobalShadows; Lighting.OutdoorAmbient = originalLighting.OutdoorAmbient
                 for _, v in ipairs(Lighting:GetChildren()) do
                     if v:IsA("Atmosphere") and v.Name ~= "VD_WeatherAtmosphere" and originalLighting.Atmosphere then
                         v.Density = States.NoFog and 0 or (originalLighting.Atmosphere.Density or 0.3)
-                        v.Offset  = originalLighting.Atmosphere.Offset or 0.25
-                        v.Glare   = originalLighting.Atmosphere.Glare or 0
-                        v.Haze    = originalLighting.Atmosphere.Haze or 0
+                        v.Offset = originalLighting.Atmosphere.Offset or 0.25; v.Glare = originalLighting.Atmosphere.Glare or 0; v.Haze = originalLighting.Atmosphere.Haze or 0
                     end
                     if v:IsA("BlurEffect") and originalLighting.Blur then v.Size = originalLighting.Blur.Size or 0 end
-                    if v:IsA("ColorCorrectionEffect") and v.Name ~= "VD_WeatherCC" and originalLighting.ColorCorrection then
-                        v.Enabled = originalLighting.ColorCorrection.Enabled or false
-                    end
-                    if v:IsA("SunRaysEffect") and originalLighting.SunRays then
-                        v.Enabled = originalLighting.SunRays.Enabled or false
-                    end
+                    if v:IsA("ColorCorrectionEffect") and v.Name ~= "VD_WeatherCC" and originalLighting.ColorCorrection then v.Enabled = originalLighting.ColorCorrection.Enabled or false end
+                    if v:IsA("SunRaysEffect") and originalLighting.SunRays then v.Enabled = originalLighting.SunRays.Enabled or false end
                 end
             end
         end
-
-        if States.HookCounter then
-            pcall(KYS_UpdateHookCounter, true)
-        end
-
+        if States.HookCounter then pcall(KYS_UpdateHookCounter, true) end
         task.wait(0.5)
     end
 end)
 
--- ============================================================
--- ESP V2 BACKGROUND LOOP (0.25s interval - Event-Driven Registry)
--- ============================================================
 task.spawn(function()
     while ESP_Running and ScreenGui.Parent do
         local active = {}
-
         if States.ESP_Survivor or States.ESP_Killer or States.ESP_Spectator then
             for _, plr in ipairs(Players:GetPlayers()) do
                 if plr ~= LocalPlayer and plr.Character then
                     local role = GetRole(plr)
-                    local enabled = (role == "Survivor" and States.ESP_Survivor)
-                        or (role == "Killer" and States.ESP_Killer)
-                        or (role == "Spectator" and States.ESP_Spectator)
+                    local enabled = (role == "Survivor" and States.ESP_Survivor) or (role == "Killer" and States.ESP_Killer) or (role == "Spectator" and States.ESP_Spectator)
                     if enabled then
                         local head = plr.Character:FindFirstChild("Head") or plr.Character:FindFirstChild("HumanoidRootPart")
-                        local label = plr.Name .. " (" .. role .. ")"
-                        local col = ESP_Colors[role]
-
+                        local label, col = plr.Name .. " (" .. role .. ")", ESP_Colors[role]
                         if role == "Survivor" then
-                            if IsSurvivorHooked(plr) then
-                                label = plr.Name .. " (Di Hook)"
-                                col = Color3.fromRGB(255, 50, 50)
-                            elseif IsSurvivorKnocked(plr) then
-                                label = plr.Name .. " (Knock)"
-                                col = Color3.fromRGB(255, 165, 0)
-                            end
+                            if IsSurvivorHooked(plr) then label = plr.Name .. " (Di Hook)"; col = Color3.fromRGB(255, 50, 50)
+                            elseif IsSurvivorKnocked(plr) then label = plr.Name .. " (Knock)"; col = Color3.fromRGB(255, 165, 0) end
                         end
-
                         active[plr.Character] = true
                         ApplyESP(plr.Character, head, col, label, States.ESP_Nametags, States.ESP_Distance, true, plr)
                     end
                 end
             end
         end
-
-        local catMap = {
-            Generator   = States.ESP_Generator,
-            Hook        = States.ESP_Hook,
-            Gate        = States.ESP_Gate,
-            Window      = States.ESP_Window,
-            Palletwrong = States.ESP_Pallet,
-            SCPZombie   = States.ESP_Zombie,
-        }
+        local catMap = { Generator = States.ESP_Generator, Hook = States.ESP_Hook, Gate = States.ESP_Gate, Window = States.ESP_Window, Palletwrong = States.ESP_Pallet, SCPZombie = States.ESP_Zombie }
         for cat, isOn in pairs(catMap) do
             if isOn then
                 for model, part in pairs(WorldReg[cat]) do
                     if model and model.Parent and ValidPart(part) then
-                        if cat == "Palletwrong" and IsPalletDestroyed(model) then
-                            ClearESP(model)
-                            WorldReg[cat][model] = nil
+                        if cat == "Palletwrong" and IsPalletDestroyed(model) then ClearESP(model); WorldReg[cat][model] = nil
                         else
                             local txt, col = cat, ESP_Colors[cat]
-                            if cat == "Generator" then
-                                txt, col = GetGeneratorLabel(model)
-                            elseif cat == "Palletwrong" then
-                                txt, col = GetPalletLabel(model)
-                            end
+                            if cat == "Generator" then txt, col = GetGeneratorLabel(model)
+                            elseif cat == "Palletwrong" then txt, col = GetPalletLabel(model) end
                             active[model] = true
                             ApplyESP(model, part, col, txt, States.ESP_Nametags, States.ESP_Distance, false, nil)
                         end
@@ -4341,11 +3140,7 @@ task.spawn(function()
                 end
             end
         end
-
-        for inst in pairs(ESP_Objects) do
-            if not active[inst] then ClearESP(inst) end
-        end
-
+        for inst in pairs(ESP_Objects) do if not active[inst] then ClearESP(inst) end end
         task.wait(0.25)
     end
     if DescAddedConn then DescAddedConn:Disconnect() end
@@ -4353,39 +3148,24 @@ task.spawn(function()
     ClearAllESP()
 end)
 
--- Animasi Rainbow Border + Weather Anchor + Camera Engine + Live Stats (FPS, Uptime, Ping)
 local startTime = os.clock()
 local frameCount, lastTick, rot = 0, os.clock(), 0
 
 RenderConn = RunService.RenderStepped:Connect(function(dt)
     rot = (rot + dt * 75) % 360
-    for _, grad in ipairs(RainbowGradients) do
-        grad.Rotation = rot
-    end
-
-    if getgenv().VD_ParticleAnchor then
-        VD_UpdateWeatherAnchor()
-    end
-
-    UpdateCameraFOV()
-    UpdateThirdPerson()
-    UpdateShiftLock()
-    UpdateInfinityZoom()
+    for _, grad in ipairs(RainbowGradients) do grad.Rotation = rot end
+    if getgenv().VD_ParticleAnchor then VD_UpdateWeatherAnchor() end
+    UpdateCameraFOV(); UpdateThirdPerson(); UpdateShiftLock(); UpdateInfinityZoom()
 
     frameCount += 1
     local now = os.clock()
     if now - lastTick >= 0.5 then
         FpsLabel.Text = tostring(math.floor(frameCount / (now - lastTick))) .. " FPS"
-        frameCount = 0
-        lastTick = now
-
+        frameCount = 0; lastTick = now
         local elapsed = math.floor(now - startTime)
         UptimeLabel.Text = string.format("%02d:%02d:%02d", math.floor(elapsed / 3600), math.floor((elapsed % 3600) / 60), elapsed % 60)
-
         local ping = 0
-        pcall(function()
-            ping = math.floor(Stats.Network.ServerStatsItem["Data Ping"]:GetValue())
-        end)
+        pcall(function() ping = math.floor(Stats.Network.ServerStatsItem["Data Ping"]:GetValue()) end)
         PingLabel.Text = tostring(ping) .. " ms"
     end
 end)
