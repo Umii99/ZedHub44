@@ -1108,6 +1108,7 @@ local function RestoreFog()
     end)
 end
 
+-- Dipindahkan ke getgenv() untuk menghemat slot local/upvalue chunk di Delta
 getgenv().VD_WeatherPresets = {
     ["Default"] = {},
     ["Christmas (Snow)"] = {
@@ -1905,7 +1906,7 @@ local DescRemovedConn = workspace.DescendantRemoving:Connect(function(obj)
 end)
 
 -- ============================================================
--- 5 INTEGRATED MODULES + MYERS GRAB + CUSTOM MASKED (FIXED)
+-- 5 INTEGRATED MODULES + MYERS GRAB + CUSTOM MASKED (getgenv SAFE)
 -- ============================================================
 getgenv().KYS_FakeGenTrack = nil
 local FakeGenData = { UI = nil, Button = nil, DragLocked = false, Dragging = false, DragStart = nil, DragStartPos = nil, InputConn = nil }
@@ -2049,7 +2050,7 @@ local function setupFakeParryBtn()
     FakeParryData.UI = screenGui; FakeParryData.Button = btn
 end
 
--- [FIXED] Myers Grab (getgenv-backed, force-capable for Trigger Ability, remote fallback, Mobile Touch + Hotkey + Cleanup)
+-- [ADDED] Myers Grab (getgenv-backed, Mobile Touch + Hotkey + Cleanup)
 getgenv().VD_CustomMaskedMasks = {
     "Richard", "Brandon", "Tony", "Rasmus", "Graham", "Dennis",
     "George", "Ted", "Rufus", "Don Juan", "Aubrey", "Earl",
@@ -2063,68 +2064,36 @@ getgenv().VD_MyersGrab = getgenv().VD_MyersGrab or {
 }
 MyersGrabData = getgenv().VD_MyersGrab
 
-function getMyersTarget(maxDist)
+function getMyersTarget()
     local c = LocalPlayer.Character
     local r = c and c:FindFirstChild("HumanoidRootPart")
     if not r then return nil end
-    local best, bd = nil, maxDist or 30
+    local best, bd = nil, math.huge
     for _, p in ipairs(Players:GetPlayers()) do
         if p ~= LocalPlayer and IsSurvivor(p) and p.Character then
             local hrp = p.Character:FindFirstChild("HumanoidRootPart")
             local hum = p.Character:FindFirstChildOfClass("Humanoid")
             if hrp and hum and hum.Health > 0 then
                 local d = (hrp.Position - r.Position).Magnitude
-                if d <= bd then bd, best = d, p end
+                if d < bd then bd, best = d, p end
             end
         end
     end
     return best
 end
 
-local function findStalkerGrabRemote()
-    local remotes = ReplicatedStorage:FindFirstChild("Remotes")
-    local killers = remotes and remotes:FindFirstChild("Killers")
-    local stalker = killers and (killers:FindFirstChild("Stalker") or killers:FindFirstChild("Myers"))
-    if not stalker then return nil end
-
-    local ev = stalker:FindFirstChild("grab") or stalker:FindFirstChild("Grab")
-    if ev and (ev:IsA("RemoteEvent") or ev:IsA("RemoteFunction")) then
-        return ev
-    end
-
-    for _, child in ipairs(stalker:GetDescendants()) do
-        if (child:IsA("RemoteEvent") or child:IsA("RemoteFunction")) and child.Name:lower():find("grab") then
-            return child
-        end
-    end
-    return nil
-end
-
-function doMyersGrab(force)
+function doMyersGrab()
     local d = getgenv().VD_MyersGrab
-    if not d then return false end
-    if not force and not d.Enabled then return false end
-
-    local t = getMyersTarget(35)
-    if not t or not t.Character then return false end
-
-    local ev = findStalkerGrabRemote()
-    if not ev then return false end
-
-    local char = t.Character
-    local hrp = char:FindFirstChild("HumanoidRootPart")
-    local hum = char:FindFirstChildOfClass("Humanoid")
-
-    local ok = false
-    if ev:IsA("RemoteEvent") then
-        ok = pcall(function() ev:FireServer(char) end)
-        if not ok and hrp then ok = pcall(function() ev:FireServer(t, hrp.Position) end) end
-        if not ok and hum then ok = pcall(function() ev:FireServer(hum) end) end
-    elseif ev:IsA("RemoteFunction") then
-        ok = pcall(function() ev:InvokeServer(char) end)
-        if not ok and hrp then ok = pcall(function() ev:InvokeServer(t, hrp.Position) end) end
-    end
-    return ok
+    if not d or not d.Enabled then return end
+    local t = getMyersTarget()
+    if not t or not t.Character then return end
+    pcall(function()
+        local remotes = ReplicatedStorage:FindFirstChild("Remotes")
+        local killers = remotes and remotes:FindFirstChild("Killers")
+        local stalker = killers and killers:FindFirstChild("Stalker")
+        local grab = stalker and stalker:FindFirstChild("grab")
+        if grab and grab:IsA("RemoteEvent") then grab:FireServer(t.Character) end
+    end)
 end
 
 function setupMyersGrabBtn()
@@ -2173,7 +2142,7 @@ function setupMyersGrabBtn()
     btn.InputEnded:Connect(function(inp)
         if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then d.Dragging = false end
     end)
-    btn.MouseButton1Click:Connect(function() doMyersGrab(false) end)
+    btn.MouseButton1Click:Connect(doMyersGrab)
     d.UI, d.Button = sg, btn
 end
 
@@ -2191,37 +2160,18 @@ if MyersGrabData.HotkeyConn then MyersGrabData.HotkeyConn:Disconnect() end
 MyersGrabData.HotkeyConn = UserInputService.InputBegan:Connect(function(inp, gp)
     if gp or not ESP_Running then return end
     local d = getgenv().VD_MyersGrab
-    if inp.KeyCode == d.HotkeyCode and d.Enabled then doMyersGrab(false) end
+    if inp.KeyCode == d.HotkeyCode and d.Enabled then doMyersGrab() end
 end)
 
--- [FIXED] Custom Masked (auto-apply + case-insensitive + RemoteEvent/RemoteFunction fallback)
+-- [ADDED] Custom Masked (preserves VD_GetGameValue & VD_IsStatusActive for AntiKnock)
 function KYS_ApplyCustomMasked(maskName)
     local m = maskName or VD.KILLER_CustomMasked or "Richard"
     if type(m) == "table" then m = m[1] end
     if type(m) ~= "string" or m == "" then m = "Richard" end
     VD.KILLER_CustomMasked = m
-
-    local remotes = ReplicatedStorage:FindFirstChild("Remotes")
-    local killers = remotes and remotes:FindFirstChild("Killers")
-    local masked = killers and killers:FindFirstChild("Masked")
-    if not masked then return false end
-
-    local ev = masked:FindFirstChild("Activatepower") or masked:FindFirstChild("ActivatePower")
-    if not ev then
-        for _, child in ipairs(masked:GetDescendants()) do
-            if (child:IsA("RemoteEvent") or child:IsA("RemoteFunction")) and child.Name:lower():find("activate") then
-                ev = child
-                break
-            end
-        end
-    end
-
-    if not ev then return false end
-    if ev:IsA("RemoteEvent") then
-        return pcall(function() ev:FireServer(m) end)
-    elseif ev:IsA("RemoteFunction") then
-        return pcall(function() ev:InvokeServer(m) end)
-    end
+    local ev = ReplicatedStorage:FindFirstChild("Remotes")
+    ev = ev and ev:FindFirstChild("Killers") and ev.Killers:FindFirstChild("Masked") and ev.Masked:FindFirstChild("Activatepower")
+    if ev and ev:IsA("RemoteEvent") then return pcall(function() ev:FireServer(m) end) end
     return false
 end
 
@@ -2906,7 +2856,7 @@ local AbilSec = CreateAccordion(KillerPage, "Abilities & Map Control", false)
 AddDropdown(AbilSec, "Killer Ability", {"None", "Abyssal Burst", "Hidden Leap", "Jeff Frenzy", "Jason Lake Mist", "Myers Grab", "Fake Attack", "Custom Masked"}, "None", function(v) States.KillerAbility = v end, false)
 AddButton(AbilSec, "Trigger Ability", "Use", true, function()
     if States.KillerAbility == "Myers Grab" then
-        pcall(doMyersGrab, true)
+        doMyersGrab()
     elseif States.KillerAbility == "Custom Masked" then
         pcall(KYS_ApplyCustomMasked, VD.KILLER_CustomMasked)
     end
@@ -2915,7 +2865,6 @@ AddToggle(AbilSec, "Myers Grab Button", false, function(s) setMyersGrab(s) end)
 AddToggle(AbilSec, "Myers Grab Drag Lock", false, function(s) setMyersDragLocked(s) end)
 AddDropdown(AbilSec, "Custom Masked", getgenv().VD_CustomMaskedMasks, "Richard", function(v)
     VD.KILLER_CustomMasked = v
-    pcall(KYS_ApplyCustomMasked, v)
 end, false)
 AddButton(AbilSec, "Apply Custom Masked", "Apply", true, function()
     pcall(KYS_ApplyCustomMasked, VD.KILLER_CustomMasked)
