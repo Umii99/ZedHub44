@@ -1,5 +1,5 @@
 --[[
-    ZedHub UI - Violence District (Full Fixed - Gate, GenBypass, Jason Retrigger, Beat Killer, UI Boot)
+    ZedHub UI - Violence District (Full Fixed - Gate, GenBypass, Jason Retrigger, Beat Killer, Myers Grab, Custom Masked, UI Boot)
     Theme: Purple Dahlia Transparent (Glass) + Animated Rainbow Border
     Side Pop-up Dropdown (Click Outside to Close) + Floating Serif "Z" Minimize Button
     Mobile Delta Ready + ESP V2 + Pallet Fix + Hook Counter + No Fog + Fullbright + Weather Themes + Auto Parry + Swift Vault + Auto Skillcheck + Pallet Reflex Stun + Camera Engine
@@ -172,6 +172,7 @@ local VD = {
     KILLER_BypassLeap = false,
     KILLER_FakeAttack = false,
     KILLER_FlaskLaser = false,
+    KILLER_CustomMasked = "Richard",
     AUTO_Attack = false,
     AUTO_AttackRange = 12,
     HITBOX_Enabled = false,
@@ -1905,7 +1906,7 @@ local DescRemovedConn = workspace.DescendantRemoving:Connect(function(obj)
 end)
 
 -- ============================================================
--- 5 INTEGRATED MODULES
+-- 5 INTEGRATED MODULES + MYERS GRAB + CUSTOM MASKED
 -- ============================================================
 getgenv().KYS_FakeGenTrack = nil
 local FakeGenData = { UI = nil, Button = nil, DragLocked = false, Dragging = false, DragStart = nil, DragStartPos = nil, InputConn = nil }
@@ -2047,6 +2048,213 @@ local function setupFakeParryBtn()
     end)
     btn.MouseButton1Click:Connect(VD_PlayFakeParry)
     FakeParryData.UI = screenGui; FakeParryData.Button = btn
+end
+
+-- [ADDED] Myers Grab (Mobile Touch + Hotkey + Cleanup)
+MyersGrabData = {
+    Enabled = false,
+    UI = nil,
+    Button = nil,
+    DragLocked = false,
+    Dragging = false,
+    DragStart = nil,
+    DragStartPos = nil,
+    HotkeyCode = Enum.KeyCode.H,
+    InputConn = nil,
+    HotkeyConn = nil,
+}
+
+do
+    function getMyersTarget()
+        local char = LocalPlayer.Character
+        local myHRP = char and char:FindFirstChild("HumanoidRootPart")
+        if not myHRP then return nil end
+
+        local best, bestDist = nil, math.huge
+        for _, player in ipairs(Players:GetPlayers()) do
+            if player ~= LocalPlayer and IsSurvivor(player) and player.Character then
+                local hrp = player.Character:FindFirstChild("HumanoidRootPart")
+                local hum = player.Character:FindFirstChildOfClass("Humanoid")
+                if hrp and hum and hum.Health > 0 then
+                    local d = (hrp.Position - myHRP.Position).Magnitude
+                    if d < bestDist then
+                        bestDist = d
+                        best = player
+                    end
+                end
+            end
+        end
+        return best
+    end
+
+    function doMyersGrab()
+        if not MyersGrabData.Enabled then return end
+        local target = getMyersTarget()
+        if not target or not target.Character then return end
+        pcall(function()
+            local remotes = ReplicatedStorage:FindFirstChild("Remotes")
+            local killers = remotes and remotes:FindFirstChild("Killers")
+            local stalker = killers and killers:FindFirstChild("Stalker")
+            local grab = stalker and stalker:FindFirstChild("grab")
+            if grab and grab:IsA("RemoteEvent") then
+                grab:FireServer(target.Character)
+            end
+        end)
+    end
+
+    function setupMyersGrabBtn()
+        local gui = LocalPlayer:WaitForChild("PlayerGui")
+        local oldUI = gui:FindFirstChild("MyersGrabUI")
+        if oldUI then oldUI:Destroy() end
+
+        if MyersGrabData.InputConn then
+            MyersGrabData.InputConn:Disconnect()
+            MyersGrabData.InputConn = nil
+        end
+
+        local screenGui = Instance.new("ScreenGui")
+        screenGui.Name = "MyersGrabUI"
+        screenGui.ResetOnSpawn = false
+        screenGui.IgnoreGuiInset = true
+        screenGui.Parent = gui
+
+        local btn = Instance.new("ImageButton")
+        btn.Name = "MyersGrabButton"
+        btn.Size = UDim2.new(0, 60, 0, 60)
+        btn.Position = UDim2.new(0.8, 0, 0.6, 0)
+        btn.AnchorPoint = Vector2.new(0.5, 0.5)
+        btn.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+        btn.BackgroundTransparency = 0.15
+        btn.AutoButtonColor = true
+        btn.Visible = MyersGrabData.Enabled == true
+        btn.ZIndex = 10
+        btn.Parent = screenGui
+        Instance.new("UICorner", btn).CornerRadius = UDim.new(1, 0)
+
+        local s = Instance.new("UIStroke", btn)
+        s.Color = Color3.fromRGB(255, 255, 255)
+        s.Thickness = 2
+        s.Transparency = 0.2
+
+        local lbl = Instance.new("TextLabel", btn)
+        lbl.Size = UDim2.new(1, 0, 1, 0)
+        lbl.BackgroundTransparency = 1
+        lbl.Text = "GRAB"
+        lbl.TextColor3 = Color3.fromRGB(255, 255, 255)
+        lbl.TextScaled = true
+        lbl.Font = Enum.Font.GothamBlack
+        lbl.ZIndex = 11
+
+        local function applyShine(obj, baseColor)
+            local grad = Instance.new("UIGradient", obj)
+            grad.Color = ColorSequence.new({
+                ColorSequenceKeypoint.new(0, baseColor),
+                ColorSequenceKeypoint.new(0.4, baseColor),
+                ColorSequenceKeypoint.new(0.5, Color3.fromRGB(255, 255, 255)),
+                ColorSequenceKeypoint.new(0.6, baseColor),
+                ColorSequenceKeypoint.new(1, baseColor),
+            })
+            grad.Rotation = 45
+            grad.Offset = Vector2.new(-1, -1)
+            local ti = TweenInfo.new(2, Enum.EasingStyle.Linear, Enum.EasingDirection.InOut, -1)
+            TweenService:Create(grad, ti, { Offset = Vector2.new(1, 1) }):Play()
+        end
+
+        applyShine(btn, Color3.fromRGB(20, 0, 30))
+        applyShine(lbl, Color3.fromRGB(255, 0, 255))
+        applyShine(s, Color3.fromRGB(255, 0, 255))
+
+        btn.InputBegan:Connect(function(input)
+            if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+                if MyersGrabData.DragLocked then return end
+                MyersGrabData.Dragging = true
+                MyersGrabData.DragStart = input.Position
+                MyersGrabData.DragStartPos = btn.Position
+            end
+        end)
+
+        MyersGrabData.InputConn = UserInputService.InputChanged:Connect(function(input)
+            if MyersGrabData.Dragging and not MyersGrabData.DragLocked
+                and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+                local delta = input.Position - MyersGrabData.DragStart
+                btn.Position = UDim2.new(
+                    MyersGrabData.DragStartPos.X.Scale, MyersGrabData.DragStartPos.X.Offset + delta.X,
+                    MyersGrabData.DragStartPos.Y.Scale, MyersGrabData.DragStartPos.Y.Offset + delta.Y
+                )
+            end
+        end)
+
+        btn.InputEnded:Connect(function(input)
+            if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+                MyersGrabData.Dragging = false
+            end
+        end)
+
+        btn.MouseButton1Click:Connect(doMyersGrab)
+
+        MyersGrabData.UI = screenGui
+        MyersGrabData.Button = btn
+    end
+
+    function setMyersGrab(v)
+        MyersGrabData.Enabled = v == true
+        if MyersGrabData.Button then
+            MyersGrabData.Button.Visible = MyersGrabData.Enabled
+        end
+    end
+
+    function setMyersDragLocked(v)
+        MyersGrabData.DragLocked = v == true
+    end
+
+    if MyersGrabData.HotkeyConn then
+        MyersGrabData.HotkeyConn:Disconnect()
+        MyersGrabData.HotkeyConn = nil
+    end
+    MyersGrabData.HotkeyConn = UserInputService.InputBegan:Connect(function(input, gp)
+        if gp or not ESP_Running then return end
+        if input.KeyCode == MyersGrabData.HotkeyCode and MyersGrabData.Enabled then
+            doMyersGrab()
+        end
+    end)
+end
+
+-- [ADDED] Custom Masked (scoped, preserves VD_GetGameValue & VD_IsStatusActive for AntiKnock)
+local CustomMaskedMasks = {
+    "Richard", "Brandon", "Tony", "Rasmus", "Graham", "Dennis",
+    "George", "Ted", "Rufus", "Don Juan", "Aubrey", "Earl",
+    "Jones", "Carl", "Zack", "Oscar", "Rick", "Jake", "Richter", "Louie",
+}
+
+do
+    function KYS_ApplyCustomMasked(maskName)
+        local selectedMask = maskName or VD.KILLER_CustomMasked or "Richard"
+        if type(selectedMask) == "table" then
+            selectedMask = selectedMask[1]
+        end
+        if type(selectedMask) ~= "string" or selectedMask == "" then
+            selectedMask = "Richard"
+        end
+        VD.KILLER_CustomMasked = selectedMask
+
+        local remotes = ReplicatedStorage:FindFirstChild("Remotes")
+        local killers = remotes and remotes:FindFirstChild("Killers")
+        local masked = killers and killers:FindFirstChild("Masked")
+        local activatePower = masked and masked:FindFirstChild("Activatepower")
+
+        if activatePower and activatePower:IsA("RemoteEvent") then
+            return pcall(function()
+                activatePower:FireServer(selectedMask)
+            end)
+        end
+        return false
+    end
+
+    function KYS_RandomCustomMasked()
+        local mask = CustomMaskedMasks[math.random(1, #CustomMaskedMasks)]
+        VD.KILLER_CustomMasked = mask
+        return KYS_ApplyCustomMasked(mask)
+    end
 end
 
 local function VD_GetGameValue(parent, name)
@@ -2328,6 +2536,7 @@ end
 
 SafeInitHelper("setupFakeGenBtn", setupFakeGenBtn)
 SafeInitHelper("setupFakeParryBtn", setupFakeParryBtn)
+SafeInitHelper("setupMyersGrabBtn", setupMyersGrabBtn)
 SafeInitHelper("GB_CreateButton", GB_CreateButton)
 SafeInitHelper("GB_UpdateButton", GB_UpdateButton)
 
@@ -2337,6 +2546,7 @@ local RespawnConn = LocalPlayer.CharacterAdded:Connect(function()
     task.wait(0.5)
     SafeInitHelper("setupFakeGenBtn", setupFakeGenBtn)
     SafeInitHelper("setupFakeParryBtn", setupFakeParryBtn)
+    SafeInitHelper("setupMyersGrabBtn", setupMyersGrabBtn)
     SafeInitHelper("GB_CreateButton", GB_CreateButton)
     SafeInitHelper("GB_UpdateButton", GB_UpdateButton)
     if States.KILLER_InfFrenzy then KYS_StartJeffCooldownBypass() end
@@ -2459,6 +2669,7 @@ CloseBtn.MouseButton1Click:Connect(function()
     VD.BEAT_Killer = false; VD._KillerTarget = nil
     VD_StopAllKillerBypass()
     GenBypass.Enabled = false
+    setMyersGrab(false)
     SyncFakeGenVisibility(); SyncFakeParryVisibility(); GB_UpdateButton()
     ResetParryState(); VD_RestoreGateParts(); RestoreFirstPersonCamera(); RestoreAllHitboxes(); VD_UpdateInfiniteLunge()
     if HitboxCleanupConn then HitboxCleanupConn:Disconnect(); HitboxCleanupConn = nil end
@@ -2474,8 +2685,11 @@ CloseBtn.MouseButton1Click:Connect(function()
     if FirstPersonConn then FirstPersonConn:Disconnect() end
     if FakeGenData.InputConn then FakeGenData.InputConn:Disconnect() end
     if FakeParryData.InputConn then FakeParryData.InputConn:Disconnect() end
+    if MyersGrabData.InputConn then MyersGrabData.InputConn:Disconnect(); MyersGrabData.InputConn = nil end
+    if MyersGrabData.HotkeyConn then MyersGrabData.HotkeyConn:Disconnect(); MyersGrabData.HotkeyConn = nil end
     if FakeGenData.UI then FakeGenData.UI:Destroy() end
     if FakeParryData.UI then FakeParryData.UI:Destroy() end
+    if MyersGrabData.UI then MyersGrabData.UI:Destroy(); MyersGrabData.UI = nil end
     if GenBypass.UI then GenBypass.UI:Destroy() end
     for _, c in ipairs(SurvivorConnections) do pcall(function() c:Disconnect() end) end
     table.clear(SurvivorConnections)
@@ -2608,7 +2822,7 @@ local PlayerPage   = CreateTab("Player", 6)
 local WelcomeCard = Create("Frame", { Size = UDim2.new(1, 0, 0, 68), BackgroundColor3 = Theme.BgCard, BackgroundTransparency = 0.35 }, InfoPage)
 Corner(WelcomeCard, 8); Stroke(WelcomeCard, Theme.Border, 1, 0.35)
 Create("TextLabel", { Size = UDim2.new(1, -24, 0, 24), Position = UDim2.fromOffset(14, 12), BackgroundTransparency = 1, Text = "Welcome to ZedHub, " .. LocalPlayer.Name .. "!", TextColor3 = Theme.TextWhite, TextSize = 16, Font = Enum.Font.GothamBold, TextXAlignment = Enum.TextXAlignment.Left }, WelcomeCard)
-Create("TextLabel", { Size = UDim2.new(1, -24, 0, 18), Position = UDim2.fromOffset(14, 38), BackgroundTransparency = 1, Text = "ESP V2 + Bypass Gate + Killer Combat + Beat Killer + Jason & Flask.", TextColor3 = Theme.TextMuted, TextSize = 11, Font = Enum.Font.Gotham, TextXAlignment = Enum.TextXAlignment.Left }, WelcomeCard)
+Create("TextLabel", { Size = UDim2.new(1, -24, 0, 18), Position = UDim2.fromOffset(14, 38), BackgroundTransparency = 1, Text = "ESP V2 + Bypass Gate + Beat Killer + Myers Grab + Custom Masked.", TextColor3 = Theme.TextMuted, TextSize = 11, Font = Enum.Font.Gotham, TextXAlignment = Enum.TextXAlignment.Left }, WelcomeCard)
 Create("TextLabel", { Size = UDim2.new(1, 0, 0, 20), BackgroundTransparency = 1, Text = "  SYSTEM STATUS", TextColor3 = Theme.AccentGlow, TextSize = 11, Font = Enum.Font.GothamBold, TextXAlignment = Enum.TextXAlignment.Left }, InfoPage)
 
 local StatusGrid = Create("Frame", { Size = UDim2.new(1, 0, 0, 120), BackgroundTransparency = 1 }, InfoPage)
@@ -2714,7 +2928,24 @@ end)
 
 local AbilSec = CreateAccordion(KillerPage, "Abilities & Map Control", false)
 AddDropdown(AbilSec, "Killer Ability", {"None", "Abyssal Burst", "Hidden Leap", "Jeff Frenzy", "Jason Lake Mist", "Myers Grab", "Fake Attack", "Custom Masked"}, "None", function(v) States.KillerAbility = v end, false)
-AddButton(AbilSec, "Trigger Ability", "Use", true, function() end)
+AddButton(AbilSec, "Trigger Ability", "Use", true, function()
+    if States.KillerAbility == "Myers Grab" then
+        doMyersGrab()
+    elseif States.KillerAbility == "Custom Masked" then
+        pcall(KYS_ApplyCustomMasked, VD.KILLER_CustomMasked)
+    end
+end)
+AddToggle(AbilSec, "Myers Grab Button", false, function(s) setMyersGrab(s) end)
+AddToggle(AbilSec, "Myers Grab Drag Lock", false, function(s) setMyersDragLocked(s) end)
+AddDropdown(AbilSec, "Custom Masked", CustomMaskedMasks, "Richard", function(v)
+    VD.KILLER_CustomMasked = v
+end, false)
+AddButton(AbilSec, "Apply Custom Masked", "Apply", true, function()
+    pcall(KYS_ApplyCustomMasked, VD.KILLER_CustomMasked)
+end)
+AddButton(AbilSec, "Random Custom Masked", "Random", false, function()
+    pcall(KYS_RandomCustomMasked)
+end)
 AddToggle(AbilSec, "Abyss Cooldown Bypass", false, function(s) States.KILLER_BypassCooldown = s; VD.KILLER_BypassCooldown = s; if s then KYS_StartAbyssCooldownBypass() else KYS_StopAbyssCooldownBypass() end end)
 AddToggle(AbilSec, "Jeff Infinite Frenzy", false, function(s) States.KILLER_InfFrenzy = s; VD.KILLER_InfFrenzy = s; if s then KYS_StartJeffCooldownBypass() else KYS_StopJeffCooldownBypass() end end)
 AddToggle(AbilSec, "Jason Lake Mist Bypass", false, function(s) States.KILLER_InfLakeMist = s; VD.KILLER_InfLakeMist = s; if s then KYS_StartSlasherCooldownBypass("LakeMist") else KYS_StopSlasherCooldownBypass("LakeMist") end end)
