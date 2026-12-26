@@ -342,7 +342,7 @@ function KYS_StopJeffCooldownBypass()
     end)
 end
 
--- Jason Retrigger (LakeMist & Pursuit)
+-- [UPDATED] Jason Retrigger (LakeMist & Pursuit)
 local JasonRetrigger = {
     Enabled = { LakeMist = false, Pursuit = false },
     Gen = { LakeMist = 0, Pursuit = 0 },
@@ -1108,6 +1108,7 @@ local function RestoreFog()
     end)
 end
 
+-- Dipindahkan ke getgenv() untuk menghemat slot local/upvalue chunk di Delta
 getgenv().VD_WeatherPresets = {
     ["Default"] = {},
     ["Christmas (Snow)"] = {
@@ -2049,7 +2050,7 @@ local function setupFakeParryBtn()
     FakeParryData.UI = screenGui; FakeParryData.Button = btn
 end
 
--- [TESTED] Myers Grab (RemoteEvent/Function + Stalk-ready empty-arg fallback + Mobile Touch + Hotkey)
+-- [ADDED] Myers Grab (getgenv-backed, Mobile Touch + Hotkey + Cleanup)
 getgenv().VD_CustomMaskedMasks = {
     "Richard", "Brandon", "Tony", "Rasmus", "Graham", "Dennis",
     "George", "Ted", "Rufus", "Don Juan", "Aubrey", "Earl",
@@ -2062,23 +2063,6 @@ getgenv().VD_MyersGrab = getgenv().VD_MyersGrab or {
     HotkeyCode = Enum.KeyCode.H, InputConn = nil, HotkeyConn = nil,
 }
 MyersGrabData = getgenv().VD_MyersGrab
-
-local function VD_GetStalkerGrabRemote()
-    local remotes = ReplicatedStorage:FindFirstChild("Remotes")
-    local killers = remotes and remotes:FindFirstChild("Killers")
-    local stalker = killers and killers:FindFirstChild("Stalker")
-    if not stalker then return nil end
-    local ev = stalker:FindFirstChild("grab") or stalker:FindFirstChild("Grab")
-    if not ev then
-        for _, c in ipairs(stalker:GetDescendants()) do
-            if (c:IsA("RemoteEvent") or c:IsA("RemoteFunction")) and c.Name:lower():find("grab") then
-                ev = c
-                break
-            end
-        end
-    end
-    return ev
-end
 
 function getMyersTarget()
     local c = LocalPlayer.Character
@@ -2101,24 +2085,14 @@ end
 function doMyersGrab()
     local d = getgenv().VD_MyersGrab
     if not d or not d.Enabled then return end
-    local grab = VD_GetStalkerGrabRemote()
-    if not grab then return end
     local t = getMyersTarget()
-    local targetChar = t and t.Character
+    if not t or not t.Character then return end
     pcall(function()
-        if grab:IsA("RemoteFunction") then
-            if targetChar then
-                grab:InvokeServer(targetChar)
-            else
-                grab:InvokeServer()
-            end
-        elseif grab:IsA("RemoteEvent") then
-            if targetChar then
-                grab:FireServer(targetChar)
-            else
-                grab:FireServer()
-            end
-        end
+        local remotes = ReplicatedStorage:FindFirstChild("Remotes")
+        local killers = remotes and remotes:FindFirstChild("Killers")
+        local stalker = killers and killers:FindFirstChild("Stalker")
+        local grab = stalker and stalker:FindFirstChild("grab")
+        if grab and grab:IsA("RemoteEvent") then grab:FireServer(t.Character) end
     end)
 end
 
@@ -2189,81 +2163,21 @@ MyersGrabData.HotkeyConn = UserInputService.InputBegan:Connect(function(inp, gp)
     if inp.KeyCode == d.HotkeyCode and d.Enabled then doMyersGrab() end
 end)
 
--- [TESTED] Custom Masked (Activatepower & Deactivatepower + Swap flow + preserves VD_GetGameValue & VD_IsStatusActive)
-local function VD_GetMaskedFolder()
-    local remotes = ReplicatedStorage:FindFirstChild("Remotes")
-    local killers = remotes and remotes:FindFirstChild("Killers")
-    return killers and killers:FindFirstChild("Masked")
-end
-
-local function VD_GetMaskedRemotes()
-    local folder = VD_GetMaskedFolder()
-    if not folder then return nil, nil end
-    local act = folder:FindFirstChild("Activatepower") or folder:FindFirstChild("ActivatePower")
-    local deact = folder:FindFirstChild("Deactivatepower") or folder:FindFirstChild("DeactivatePower")
-    if not act then
-        for _, c in ipairs(folder:GetDescendants()) do
-            if (c:IsA("RemoteEvent") or c:IsA("RemoteFunction")) and c.Name:lower():find("activate") then
-                act = c
-                break
-            end
-        end
-    end
-    if not deact then
-        for _, c in ipairs(folder:GetDescendants()) do
-            if (c:IsA("RemoteEvent") or c:IsA("RemoteFunction")) and c.Name:lower():find("deactivate") then
-                deact = c
-                break
-            end
-        end
-    end
-    return act, deact
-end
-
-local function VD_FireMaskedRemote(remote, arg)
-    if not remote then return false end
-    return pcall(function()
-        if remote:IsA("RemoteFunction") then
-            if arg == nil then return remote:InvokeServer() else return remote:InvokeServer(arg) end
-        elseif remote:IsA("RemoteEvent") then
-            if arg == nil then remote:FireServer() else remote:FireServer(arg) end
-        end
-    end)
-end
-
-function KYS_DeactivateCustomMasked()
-    local _, deact = VD_GetMaskedRemotes()
-    if deact then
-        return VD_FireMaskedRemote(deact, nil)
-    end
-    return false
-end
-
+-- [ADDED] Custom Masked (preserves VD_GetGameValue & VD_IsStatusActive for AntiKnock)
 function KYS_ApplyCustomMasked(maskName)
     local m = maskName or VD.KILLER_CustomMasked or "Richard"
     if type(m) == "table" then m = m[1] end
     if type(m) ~= "string" or m == "" then m = "Richard" end
     VD.KILLER_CustomMasked = m
-    local act = VD_GetMaskedRemotes()
-    if act then
-        return VD_FireMaskedRemote(act, m)
-    end
+    local ev = ReplicatedStorage:FindFirstChild("Remotes")
+    ev = ev and ev:FindFirstChild("Killers") and ev.Killers:FindFirstChild("Masked") and ev.Masked:FindFirstChild("Activatepower")
+    if ev and ev:IsA("RemoteEvent") then return pcall(function() ev:FireServer(m) end) end
     return false
-end
-
-function KYS_SwapCustomMasked(maskName)
-    local m = maskName or VD.KILLER_CustomMasked or "Richard"
-    if type(m) == "table" then m = m[1] end
-    if type(m) ~= "string" or m == "" then m = "Richard" end
-    VD.KILLER_CustomMasked = m
-    KYS_DeactivateCustomMasked()
-    task.wait(0.15)
-    return KYS_ApplyCustomMasked(m)
 end
 
 function KYS_RandomCustomMasked()
     local list = getgenv().VD_CustomMaskedMasks
-    return KYS_SwapCustomMasked(list[math.random(1, #list)])
+    return KYS_ApplyCustomMasked(list[math.random(1, #list)])
 end
 
 local function VD_GetGameValue(parent, name)
@@ -2944,7 +2858,7 @@ AddButton(AbilSec, "Trigger Ability", "Use", true, function()
     if States.KillerAbility == "Myers Grab" then
         doMyersGrab()
     elseif States.KillerAbility == "Custom Masked" then
-        pcall(KYS_SwapCustomMasked, VD.KILLER_CustomMasked)
+        pcall(KYS_ApplyCustomMasked, VD.KILLER_CustomMasked)
     end
 end)
 AddToggle(AbilSec, "Myers Grab Button", false, function(s) setMyersGrab(s) end)
@@ -2954,12 +2868,6 @@ AddDropdown(AbilSec, "Custom Masked", getgenv().VD_CustomMaskedMasks, "Richard",
 end, false)
 AddButton(AbilSec, "Apply Custom Masked", "Apply", true, function()
     pcall(KYS_ApplyCustomMasked, VD.KILLER_CustomMasked)
-end)
-AddButton(AbilSec, "Swap Custom Masked", "Swap", false, function()
-    pcall(KYS_SwapCustomMasked, VD.KILLER_CustomMasked)
-end)
-AddButton(AbilSec, "Off Custom Masked", "Off", false, function()
-    pcall(KYS_DeactivateCustomMasked)
 end)
 AddButton(AbilSec, "Random Custom Masked", "Random", false, function()
     pcall(KYS_RandomCustomMasked)
